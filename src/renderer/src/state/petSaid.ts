@@ -3,7 +3,7 @@
  * shows in its pet's bubble, the floating pet's and a popped-out one's, while the host still has it and for no longer
  * than the bot asked.
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { PetSaid } from '../../../shared/petWindows'
 import { petOutKey } from '../../../shared/petWindows'
 import { gateway, GatewayError, keptGateway } from '../gateway'
@@ -65,7 +65,14 @@ export function usePetSaid(host: string, profiles: readonly string[], active: bo
   const key = petSaidAsks(profiles)
     .map(([k, name]) => `${k}\t${name}`)
     .join('\n')
+  // The dashboard the last read began on: a read that begins on another starts from no lines, so one kept from an
+  // earlier visit (maybe run out since) isn't shown again before this visit's first answer.
+  const readOn = useRef(host)
   useEffect(() => {
+    if (readOn.current !== host) {
+      readOn.current = host
+      setSaid({ on: host, lines: NO_LINES })
+    }
     const setLines = (next: ReadonlyMap<string, PetSaid>) =>
       setSaid(current => (current.on === host && sameLines(current.lines, next) ? current : { on: host, lines: next }))
     if (!active || !key || unsupported.has(host)) {
