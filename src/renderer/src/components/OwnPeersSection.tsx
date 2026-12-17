@@ -34,6 +34,9 @@ export function OwnPeersSection({ host }: { host: string }) {
   }
 
   useEffect(() => {
+    // Another Hermes: the last one's error and its save in flight aren't this one's.
+    setActionError(null)
+    setChanging(null)
     void load(host)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [host])
@@ -54,7 +57,7 @@ export function OwnPeersSection({ host }: { host: string }) {
         void load(at)
       }
     } finally {
-      setChanging(null)
+      if (at === current.current) setChanging(prior => (prior === peer.id ? null : prior))
     }
   }
 
