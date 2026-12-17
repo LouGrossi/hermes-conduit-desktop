@@ -489,9 +489,9 @@ export interface ConduitApi {
   setCombined(url: string, on: boolean): Promise<void>
   /** Settings' Rename for a saved host: '' goes back to the automatic name. */
   renameHost(url: string, name: string): Promise<void>
-  /** A GET through a kept host's connection, or a change to its scheduled jobs, task board or plugin update (KEPT_WRITE_PATHS). */
-  keptHttp<T = unknown>(url: string, path: string, method?: string, body?: unknown): Promise<RpcOutcome<T>>
-  /** A read over a kept host's socket (its bots: `profiles.list`). */
+  /** A GET through a kept host's connection, or a change to its scheduled jobs, task board, plugin update or a new bot's plugin turn-on (KEPT_WRITE_PATHS). */
+  keptHttp<T = unknown>(url: string, path: string, method?: string, body?: unknown, timeoutMs?: number): Promise<RpcOutcome<T>>
+  /** A read over a kept host's socket (its bots: `profiles.list`; whether a bot reaches a model), or New Bot made there and a bot's look (keptRpcWritable). */
   keptRpc<T = unknown>(url: string, method: string, params?: Record<string, unknown>): Promise<RpcOutcome<T>>
   /** Pairing from the phone: the QR code's link, then events as the phone answers. */
   pairStart(): Promise<{ ok: true; link: string; expires: number } | { ok: false; error: string }>
@@ -799,6 +799,8 @@ export interface ChatWindowRequest {
   studio?: boolean
   /** Words the message box starts with (a Pulse card's Do it). */
   draft?: string
+  /** Words sent once as a Bot Chat opens: a new bot's hello, made on another combined dashboard in place. */
+  ask?: string
   /** A new chat in its profile (a Pulse card from no chat): `id` only names the pane. */
   fresh?: boolean
   /** A small window that starts a Live call as it opens: the Live call shortcut's (Eric, 2026-11-27). */
