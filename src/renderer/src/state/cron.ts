@@ -99,8 +99,8 @@ export function parsePushOutcomes(raw: unknown): PushOutcomeRow[] {
     if (!value || typeof value !== 'object') continue
     const row = value as Record<string, unknown>
     const kind = OUTCOME_KINDS.find(k => k === row.outcome)
-    const executionId = typeof row.execution_id === 'string' && row.execution_id ? row.execution_id : undefined
-    const sessionId = typeof row.session_id === 'string' && row.session_id ? row.session_id : undefined
+    const executionId = text(row.execution_id)
+    const sessionId = text(row.session_id)
     if (!kind || (!executionId && !sessionId)) continue
     const reason = typeof row.reason === 'string' && row.reason ? row.reason : undefined
     rows.push({ executionId, sessionId, outcome: reason ? { kind, reason } : { kind } })
