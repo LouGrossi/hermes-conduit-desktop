@@ -16,7 +16,7 @@ const frames = () => new Promise(resolve => setTimeout(resolve, 60))
 
 /** A frame with a page, drawn at 300,40 900x700. */
 function frame(id: number) {
-  const el = document.createElement('div') as HTMLElement & { getWebContentsId(): number }
+  const el = document.createElement('div') as unknown as HTMLElement & { getWebContentsId(): number }
   el.getWebContentsId = () => id
   el.getBoundingClientRect = () => ({ left: 300, top: 40, right: 1200, bottom: 740, width: 900, height: 700, x: 300, y: 40, toJSON: () => ({}) })
   document.body.append(el)
