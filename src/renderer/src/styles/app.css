@@ -11067,6 +11067,24 @@ div.agent-tool {
   max-width: 100%;
   overflow-x: auto;
 }
+/* A connector event's words: the sender's plain text, never Markdown; folded to four lines until Show all. */
+.connector-event-headline {
+  font-size: 14px;
+}
+.connector-event-words {
+  white-space: pre-wrap;
+  line-height: 1.45;
+}
+.connector-event-words.folded {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.bot-event-editor {
+  display: grid;
+  gap: 8px;
+}
 /* A card's folded text, drawn as markdown at one size (FoldedMarkdown), cut at --folded-lines. */
 .folded-markdown {
   line-height: 1.45;
