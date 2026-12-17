@@ -141,7 +141,7 @@ const NAMES: Record<string, string> = {
 /** A platform as people know it, as the plugin names it (event_routes.SOURCE_NAMES). */
 export const sourceName = (platform: string): string =>
   (Object.hasOwn(NAMES, platform) ? NAMES[platform] : undefined) ??
-  platform.trim().replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
+  platform.replace(/_/g, ' ').trim().replace(/\b\w/g, c => c.toUpperCase())
 
 /** The rule's name, or the plugin's own label for one without: "Email event". */
 export const ruleName = (rule: EventRule): string => rule.name.trim() || t('{source} event', { source: sourceName(rule.source) })
