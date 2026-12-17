@@ -72209,6 +72209,21 @@
     "zh-Hans": "下一张幻灯片",
     "zh-Hant": "下一張投影片"
   },
+  "Slide navigation": {
+    "de": "Folien-Navigation",
+    "es": "Navegación de diapositivas",
+    "fr": "Navigation des diapositives",
+    "id": "Navigasi slide",
+    "it": "Navigazione diapositive",
+    "ja": "スライドのナビゲーション",
+    "ko": "슬라이드 탐색",
+    "pl": "Nawigacja slajdów",
+    "pt-BR": "Navegação de slides",
+    "ru": "Навигация по слайдам",
+    "tr": "Slayt gezinmesi",
+    "zh-Hans": "幻灯片导航",
+    "zh-Hant": "投影片導覽"
+  },
   "Slide": {
     "de": "Folie",
     "es": "Diapositiva",
