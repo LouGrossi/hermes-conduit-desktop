@@ -133,7 +133,7 @@ export function BesideChatPane({
   const replySpeeds = useReplySpeeds(open.storedId ?? open.liveId, chat.profile, connected, transcript.running)
   const commands = useCommands(chat.profile, connected, chatOpening)
   // The ring's provider dot and line, as the chat's own column has (hermes-conduit issue 3847).
-  const planLimits = usePlanLimits(chat.profile, open.provider, transcript.running, RING_FRESH_MS, connected)
+  const planLimits = usePlanLimits(chat.profile, open.provider, transcript.running, RING_FRESH_MS, connected, chatOpening)
   // The chat's own Model and Context panels, opened from its composer's chips.
   const [modelOpen, setModelOpen] = useState(false)
   const [contextOpen, setContextOpen] = useState(false)

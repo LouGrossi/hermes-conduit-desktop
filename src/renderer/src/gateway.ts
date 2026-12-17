@@ -61,15 +61,16 @@ export type DashboardHttp = <T = unknown>(method: 'GET' | 'POST' | 'PATCH' | 'PU
 
 /**
  * Another combined dashboard's calls, through its kept connection: any read, and changes only to
- * its scheduled jobs, task board and plugin update (main's KEPT_WRITE_PATHS).
+ * its scheduled jobs, task board, plugin update and a new bot's plugin turn-on (main's KEPT_WRITE_PATHS), and New Bot
+ * made there (main's keptRpcWritable).
  */
 export function keptGateway(host: string) {
   return {
     async rpc<T = unknown>(method: string, params?: Record<string, unknown>): Promise<T> {
       return settled(await window.conduit.keptRpc<T>(host, method, params))
     },
-    async http<T = unknown>(method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<T> {
-      return settled(await window.conduit.keptHttp<T>(host, path, method === 'GET' ? undefined : method, body))
+    async http<T = unknown>(method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, body?: unknown, timeoutMs?: number): Promise<T> {
+      return settled(await window.conduit.keptHttp<T>(host, path, method === 'GET' ? undefined : method, body, timeoutMs))
     }
   }
 }

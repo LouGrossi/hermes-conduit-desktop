@@ -273,7 +273,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
   // The transcript is drawn by LiveTranscript, so a streaming reply runs that, not this window, once a frame (desktop#212).
   const running = useTranscriptValue(transcriptStore, state => state.running)
   // The ring's dot: the chat's provider's plan limits (hermes-conduit issue 3847).
-  const planLimits = usePlanLimits(profile, chat.provider, running, RING_FRESH_MS, connected)
+  const planLimits = usePlanLimits(profile, chat.provider, running, RING_FRESH_MS, connected, chatOpening)
   const plan = useTranscriptValue(transcriptStore, state => state.plan)
   // A reply in this window's chat sends the phone no push while a turn runs in it here (chatOnScreen.ts).
   // Docked in the main window, only while its pane is shown (dockedShown, below).
@@ -787,6 +787,13 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
     [botChat, docked, command, commands, notice, send, roster.bots, profile, botTitle, chat.liveId]
   )
   sendRef.current = onSend
+  // A new bot's hello in the Bot Chat New Bot opened for it on another dashboard (its one Bot Chat, or a fresh one): sent once, as the phone's is.
+  const askedOnOpen = useRef(false)
+  useEffect(() => {
+    if (askedOnOpen.current || !request.ask || !connected || loading || chatOpening || roster.bots == null) return
+    askedOnOpen.current = true
+    void onSend(request.ask)
+  }, [request.ask, connected, loading, chatOpening, roster.bots, onSend])
 
   // A window's chat has no list row beside it, so its header's menu (issue 448, desktop issue 1244) has the row's lines
   // here (state/useWindowChatMenu). A bot's one chat and a workstream keep their names and aren't deleted from a list
