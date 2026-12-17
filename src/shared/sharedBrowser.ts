@@ -135,7 +135,8 @@ export type BrowserCommand =
   | { kind: 'close'; tabId: string }
   | { kind: 'activate'; tabId: string }
   | { kind: 'go'; tabId: string; address: string }
-  | { kind: 'back' | 'forward' | 'reload' | 'stop'; tabId: string }
+  | { kind: 'back' | 'forward' | 'stop'; tabId: string }
+  | { kind: 'reload'; tabId: string; ignoreCache?: boolean }
   | { kind: 'move'; tabId: string; before: string | null }
   | { kind: 'pause'; paused: boolean }
   /** Mark on or off in a tab's page. */
