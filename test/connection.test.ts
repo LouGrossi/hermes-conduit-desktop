@@ -973,6 +973,26 @@ describe('Needs you requests', () => {
     expect(taken.botTitlesHost).toBe('https://b')
   })
 
+  it('hands over the device and window requests its socket took, so the one that takes it up answers none again', async () => {
+    const asked: string[] = []
+    const windowRequest = (method: string, _params: Record<string, unknown>, id: string) => (asked.push(`${method}:${id}`), Promise.resolve({ ok: true }))
+    const one = harness({ windowRequest })
+    await one.connection.signIn({ url: 'https://b', method: 'token', token: 'tok' })
+    await tick()
+    const socket = one.sockets[0]!
+    const open = { id: 'srq-30', method: 'preview.act', params: { session_id: 'live-1', action: 'click' } }
+    socket.serverSends({ jsonrpc: '2.0', ...open })
+    const two = harness({ hosts: true, windowRequest })
+    two.hostList.save({ url: 'https://b', method: 'token', token: 'tok' })
+    two.hostList.save({ url: 'https://a', method: 'token', token: 'tok' })
+    expect(two.connection.switchHost('https://b', () => one.connection.handOver())).toBe(true)
+    await tick()
+    const opened = two.connection.rpc('session.resume', { session_id: 'live-1' })
+    await replyTo(socket, 'session.resume', { session_id: 'live-1', prompts: [], open_requests: [open] })
+    await opened
+    expect(asked).toEqual(['preview.act:srq-30'])
+  })
+
   it('reads the bots’ names on the socket it took up when none came over with it', async () => {
     type Titled = { botTitles: Map<string, string>; botTitlesHost: string }
     const one = harness()
@@ -1218,13 +1238,80 @@ describe('Needs you requests', () => {
     const h = harness({ windowRequest: (method, _params, id) => (asked.push(`${method}:${id}`), Promise.resolve({ ok: true })) })
     await h.connection.signIn({ url: 'https://hermes.example', method: 'token', token: 'tok' })
     await tick()
-    const socket = h.sockets.at(-1)!
-    const open = { id: 'srq-20', method: 'preview.act', params: { session_id: 'live-1', action: 'click' } }
-    socket.serverSends({ jsonrpc: '2.0', ...open })
+    const first = h.sockets.at(-1)!
     const opened = h.connection.rpc('session.resume', { session_id: 'live-1' })
-    await replyTo(socket, 'session.resume', { session_id: 'live-1', prompts: [], open_requests: [open] })
+    await replyTo(first, 'session.resume', { session_id: 'live-1', replay_epoch: 'ep', last_sequence: 3, prompts: [] })
     await opened
+    first.serverDrops()
+    h.timers.at(-1)!()
+    await tick()
+    await tick()
+    const second = h.sockets.at(-1)!
+    const before = second.sent.length
+    const open = { id: 'srq-20', method: 'preview.act', params: { session_id: 'live-1', action: 'click' } }
+    const reopened = h.connection.rpc('session.resume', { session_id: 'live-1' })
+    await until(() => sentFrames(second).some(f => f.method === 'session.resume'))
+    const replay = sentFrames(second).slice(before)[0]!
+    expect(replay.method).toBe('session.events.since')
+    second.serverSends({ jsonrpc: '2.0', id: replay.id, result: { events: [], snapshot_required: false, open_requests: [open] } })
+    await tick()
+    await replyTo(second, 'session.resume', { session_id: 'live-1', replay_epoch: 'ep', last_sequence: 5, prompts: [], open_requests: [open] })
+    await reopened
     expect(asked).toEqual(['preview.act:srq-20'])
+  })
+
+  it('forgets a cursor whose replay Hermes answers with a snapshot request', async () => {
+    const h = await open()
+    const first = h.sockets[0]!
+    const opened = h.connection.rpc('session.resume', { session_id: 'live-4' })
+    await replyTo(first, 'session.resume', { session_id: 'live-4', replay_epoch: 'ep', last_sequence: 2, prompts: [] })
+    await opened
+    first.serverDrops()
+    h.timers.at(-1)!()
+    await tick()
+    await tick()
+    const second = h.sockets.at(-1)!
+    const before = second.sent.length
+    const reopened = h.connection.rpc('session.resume', { session_id: 'live-4' })
+    await until(() => sentFrames(second).some(f => f.method === 'session.resume'))
+    const replay = sentFrames(second).slice(before)[0]!
+    second.serverSends({ jsonrpc: '2.0', id: replay.id, result: { events: [], snapshot_required: true } })
+    await tick()
+    await replyTo(second, 'session.resume', { session_id: 'live-4', prompts: [] })
+    await reopened
+    second.serverDrops()
+    h.timers.at(-1)!()
+    await tick()
+    await tick()
+    const third = h.sockets.at(-1)!
+    const later = third.sent.length
+    const plain = h.connection.rpc('session.resume', { session_id: 'live-4' })
+    await until(() => sentFrames(third).some(f => f.method === 'session.resume'))
+    expect(sentFrames(third).slice(later).map(f => f.method)).toEqual(['session.resume'])
+    await replyTo(third, 'session.resume', { session_id: 'live-4', prompts: [] })
+    await plain
+  })
+
+  it('sends one replay for two resumes of a chat racing on a new socket', async () => {
+    const h = await open()
+    const first = h.sockets[0]!
+    const opened = h.connection.rpc('session.resume', { session_id: 'live-5' })
+    await replyTo(first, 'session.resume', { session_id: 'live-5', replay_epoch: 'ep', last_sequence: 1, prompts: [] })
+    await opened
+    first.serverDrops()
+    h.timers.at(-1)!()
+    await tick()
+    await tick()
+    const second = h.sockets.at(-1)!
+    const before = second.sent.length
+    const a = h.connection.rpc('session.resume', { session_id: 'live-5' })
+    const b = h.connection.rpc('session.resume', { session_id: 'live-5' })
+    await until(() => sentFrames(second).filter(f => f.method === 'session.resume').length === 2)
+    expect(sentFrames(second).slice(before).map(f => f.method)).toEqual(['session.events.since', 'session.resume', 'session.resume'])
+    for (const frame of sentFrames(second).slice(before).filter(f => f.method === 'session.resume')) {
+      second.serverSends({ jsonrpc: '2.0', id: frame.id, result: { session_id: 'live-5', prompts: [] } })
+    }
+    await Promise.all([a, b])
   })
 
   it('sends no replay for a chat no socket has resumed', async () => {
