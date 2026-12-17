@@ -9,7 +9,8 @@
  * `config.get busy`, which keeps the value the chat started with: a change
  * in Settings applies to the chats already open too.
  */
-import { GatewayError } from '../gateway'
+import { useEffect, useState } from 'react'
+import { GatewayError, gateway } from '../gateway'
 import { configPath } from './profileConfig'
 import { turnControl, type Rpc } from './turnControl'
 
@@ -32,6 +33,25 @@ export async function profileBusyMode(read: ConfigRead, profile?: string): Promi
   } catch {
     return 'queue'
   }
+}
+
+/** The profile's busy mode for a surface, read again when `refresh` changes (a visit to Settings). */
+export function useBusyMode(profile: string | undefined, connected: boolean, refresh: unknown): BusyMode {
+  const [mode, setMode] = useState<BusyMode>('interrupt')
+  useEffect(() => {
+    if (!connected) return
+    let live = true
+    gateway
+      .http<{ display?: { busy_input_mode?: unknown } } | null>('GET', configPath(profile ?? ''))
+      .then(config => {
+        if (live) setMode(busyModeOf(config?.display?.busy_input_mode))
+      })
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [profile, connected, refresh])
+  return mode
 }
 
 /**

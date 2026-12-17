@@ -186,6 +186,7 @@ import { TakeoverSettings } from './components/TakeoverSettings'
 import { ConnectionActionsContext } from './components/ConnectionCardView'
 import { NewBot, type NewBotDashboard } from './components/NewBot'
 import { useChatDisplay } from './state/display'
+import { useBusyMode } from './state/busyMode'
 import { ConfigPage } from './components/ConfigPage'
 import { ConduitPluginPage } from './components/ConduitPluginPage'
 import { VaultPage } from './components/VaultPage'
@@ -743,6 +744,8 @@ function Shell({
     cancelQueued,
     editQueued,
     sendQueuedNow,
+    steerQueued,
+    interruptQueued,
     discardLost,
     resendLost,
     applyLiveWork,
@@ -1110,6 +1113,7 @@ function Shell({
   const glowBots = useMemo(() => [...(roster.bots ?? []), ...roster.hidden], [roster.bots, roster.hidden])
   // Thinking and Tool cards as the profile's settings say; read again after a visit to Settings.
   const chatDisplay = useChatDisplay(selected.profile, connected, section === 'chats')
+  const busyMode = useBusyMode(selected.profile, connected, section === 'chats')
   const chatBot = roster.bots?.find(b => b.name === (selected.profile ?? 'default'))
   const botTitle = chatBot?.title ?? 'Hermes'
   const chatFace = useReplyFace(chatBot)
@@ -4594,7 +4598,10 @@ function Shell({
               <ChatQueueDock
                 rows={queue}
                 chatKey={selected.id ?? 'new'}
+                busyMode={running ? busyMode : undefined}
                 onSendNow={sendQueuedNow}
+                onSteer={steerQueued}
+                onInterrupt={interruptQueued}
                 onEdit={(row, text) => editQueued(row, withMentionNote(text, roster.bots, selected.profile ?? 'default'))}
                 onCancel={cancelQueued}
                 onDiscard={discardLost}

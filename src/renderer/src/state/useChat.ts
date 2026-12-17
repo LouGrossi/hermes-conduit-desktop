@@ -2085,6 +2085,29 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     [queueVerb]
   )
 
+  /**
+   * Steer a queued message into the running reply now, the alternate of the Queue setting. Hermes' own
+   * `prompt.steer_queued` where it offers it; a row it refuses `steer` for (a chat it doesn't call
+   * interactive, or one that named files) leaves the queue instead, and its words go as a steer send.
+   */
+  const steerQueued = useCallback(
+    async (row: QueuedPrompt) => {
+      if (row.canSendNow) return sendQueuedNow(row)
+      await cancelQueued(row)
+      await send(row.text, [], undefined, { busyMode: 'steer' })
+    },
+    [sendQueuedNow, cancelQueued, send]
+  )
+
+  /** Interrupt the running reply with a queued message now: it leaves the queue and its words go as an interrupt send. */
+  const interruptQueued = useCallback(
+    async (row: QueuedPrompt) => {
+      await cancelQueued(row)
+      await send(row.text, [], undefined, { busyMode: 'interrupt' })
+    },
+    [cancelQueued, send]
+  )
+
   /** Discard a turn a restart cut off: Hermes settles it as interrupted and the messages behind it go on. */
   const discardLost = useCallback(
     async (row: QueuedPrompt) => {
@@ -2364,6 +2387,8 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     cancelQueued,
     editQueued,
     sendQueuedNow,
+    steerQueued,
+    interruptQueued,
     discardLost,
     resendLost,
     loadOlder,
