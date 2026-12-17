@@ -8,14 +8,18 @@ import {
   newRule,
   readEventRules,
   removeEventRule,
+  routeSubtitle,
+  routeTitle,
   ruleName,
   saveEventRule,
   sourceName,
   typedList,
+  WEBHOOK,
   type EventRule,
   type EventRules,
   type Http,
-  type Outcome
+  type Outcome,
+  type WebhookRoute
 } from '../state/connectorEvents'
 import { Select } from './Select'
 
@@ -96,7 +100,7 @@ export function BotEvents({ bot, botName, host }: { bot: string; botName: string
           {loadError ? <p className="error-text">{t('Couldn’t load the event rules.')}</p> : null}
           {!rules.supported ? <p className="pset-warn">{t('This Hermes can’t bring events to a Bot Chat yet. Update Hermes to use these rules.')}</p> : null}
           <p className="meta">
-            {t('Bring messages that reach {bot} on email, Slack or another platform it’s connected to into its Bot Chat. They’re shown as outside content, never as your words.', {
+            {t('Bring messages that reach {bot} on email, Slack or another platform it’s connected to, and webhook or MCP events, into its Bot Chat. They’re shown as outside content, never as your words.', {
               bot: botName
             })}
           </p>
@@ -120,6 +124,7 @@ export function BotEvents({ bot, botName, host }: { bot: string; botName: string
               key={editing.id || 'new'}
               rule={editing}
               sources={rules.sources}
+              webhookRoutes={rules.webhookRoutes}
               botName={botName}
               onCancel={() => setEditing(null)}
               onSave={async rule => {
@@ -178,6 +183,7 @@ export function BotEvents({ bot, botName, host }: { bot: string; botName: string
 function RuleEditor({
   rule: start,
   sources: offered,
+  webhookRoutes: listed,
   botName,
   onCancel,
   onSave,
@@ -185,6 +191,7 @@ function RuleEditor({
 }: {
   rule: EventRule
   sources: string[]
+  webhookRoutes: WebhookRoute[]
   botName: string
   onCancel: () => void
   onSave: (rule: EventRule) => Promise<void>
@@ -194,12 +201,24 @@ function RuleEditor({
   const [senders, setSenders] = useState(start.senders.join(', '))
   const [chats, setChats] = useState(start.chats.join(', '))
   const [words, setWords] = useState(start.words.join(', '))
+  const [events, setEvents] = useState(start.events.join(', '))
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   // Other types any platform the bot's gateway serves, by Hermes' name for it (irc, google_chat).
   const [typesSource, setTypesSource] = useState(false)
   const sources = offered.includes(start.source) ? offered : [...offered, start.source]
   const change = (patch: Partial<EventRule>) => setRule(current => ({ ...current, ...patch }))
+  // A route the rule names that the host no longer lists stays, so it can be taken off.
+  const routes = [
+    ...listed,
+    ...start.routes
+      .filter(name => !listed.some(r => r.name.toLowerCase() === name.toLowerCase()))
+      .map((name): WebhookRoute => ({ name, mcp: false, server: '', event: '', description: '', events: [] }))
+  ]
+  const picked = (name: string) => rule.routes.some(r => r.toLowerCase() === name.toLowerCase())
+  const pick = (name: string, on: boolean) =>
+    change({ routes: [...rule.routes.filter(r => r.toLowerCase() !== name.toLowerCase()), ...(on ? [name] : [])] })
+  const webhook = rule.source === WEBHOOK
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true)
@@ -236,7 +255,7 @@ function RuleEditor({
         >
           {sources.map(s => (
             <option key={s} value={s}>
-              {sourceName(s)}
+              {s === WEBHOOK ? t('Webhook or MCP Event') : sourceName(s)}
             </option>
           ))}
           <option value={OTHER}>{t('Other')}</option>
@@ -245,13 +264,40 @@ function RuleEditor({
       {typesSource ? (
         <input type="text" placeholder={t('Platform')} aria-label={t('Platform')} value={rule.source} disabled={busy} onChange={e => change({ source: e.target.value })} />
       ) : null}
-      <input type="text" placeholder={t('Senders')} aria-label={t('Senders')} value={senders} disabled={busy} onChange={e => setSenders(e.target.value)} />
-      <p className="meta">{t('Addresses, names or ids, separated by commas. @example.com matches a whole domain.')}</p>
-      <input type="text" placeholder={t('Chats or channels')} aria-label={t('Chats or channels')} value={chats} disabled={busy} onChange={e => setChats(e.target.value)} />
-      <input type="text" placeholder={t('Words')} aria-label={t('Words')} value={words} disabled={busy} onChange={e => setWords(e.target.value)} />
-      <p className="meta">
-        {t('A message matches when it has any one of these words. Leave all three empty to bring every {source} message {bot} gets.', { source, bot: botName })}
-      </p>
+      {webhook ? (
+        <>
+          {routes.length ? (
+            <>
+              {routes.map(route => (
+                <label key={route.name} className="toggle bot-event-route">
+                  <input type="checkbox" role="switch" checked={picked(route.name)} disabled={busy} onChange={e => pick(route.name, e.target.checked)} />
+                  <span>
+                    {routeTitle(route)}
+                    {routeSubtitle(route) ? <span className="meta"> · {routeSubtitle(route)}</span> : null}
+                  </span>
+                </label>
+              ))}
+              <p className="meta">{t('Pick none to bring events from every route.')}</p>
+            </>
+          ) : (
+            <p className="meta">{t('No webhook routes or MCP event subscriptions reach {bot} yet. Add one in Hermes, and it shows here.', { bot: botName })}</p>
+          )}
+          <input type="text" placeholder={t('Event types')} aria-label={t('Event types')} value={events} disabled={busy} onChange={e => setEvents(e.target.value)} />
+          <p className="meta">{t('Separated by commas, such as Issue or pull_request. Add the action after a dot for only that: Issue.create.')}</p>
+          <input type="text" placeholder={t('Words')} aria-label={t('Words')} value={words} disabled={busy} onChange={e => setWords(e.target.value)} />
+          <p className="meta">{t('An event matches when it has any one of these words. Leave both empty to bring every event from the routes you picked.')}</p>
+        </>
+      ) : (
+        <>
+          <input type="text" placeholder={t('Senders')} aria-label={t('Senders')} value={senders} disabled={busy} onChange={e => setSenders(e.target.value)} />
+          <p className="meta">{t('Addresses, names or ids, separated by commas. @example.com matches a whole domain.')}</p>
+          <input type="text" placeholder={t('Chats or channels')} aria-label={t('Chats or channels')} value={chats} disabled={busy} onChange={e => setChats(e.target.value)} />
+          <input type="text" placeholder={t('Words')} aria-label={t('Words')} value={words} disabled={busy} onChange={e => setWords(e.target.value)} />
+          <p className="meta">
+            {t('A message matches when it has any one of these words. Leave all three empty to bring every {source} message {bot} gets.', { source, bot: botName })}
+          </p>
+        </>
+      )}
       <div className="pset-row">
         <span>{t('Shown As')}</span>
         <Select className="language-select" value={rule.delivery} disabled={busy} onChange={value => change({ delivery: value === 'wake' ? 'wake' : 'notice' })}>
@@ -277,9 +323,13 @@ function RuleEditor({
         {t('Bot Chat Only')}
       </label>
       <p className="meta">
-        {rule.botChatOnly
-          ? t('The message’s own chat doesn’t answer it: it only comes to the Bot Chat.')
-          : t('The message’s own chat answers it as usual, and it also comes to the Bot Chat.')}
+        {webhook
+          ? rule.botChatOnly
+            ? t('The route’s own run doesn’t start: the event only comes to the Bot Chat.')
+            : t('The route’s own run starts as usual, and the event also comes to the Bot Chat.')
+          : rule.botChatOnly
+            ? t('The message’s own chat doesn’t answer it: it only comes to the Bot Chat.')
+            : t('The message’s own chat answers it as usual, and it also comes to the Bot Chat.')}
       </p>
       <label className="toggle">
         <input type="checkbox" role="switch" checked={rule.enabled} disabled={busy} onChange={e => change({ enabled: e.target.checked })} />
@@ -300,7 +350,14 @@ function RuleEditor({
           disabled={busy || !rule.source.trim()}
           onClick={() =>
             void run(() =>
-              onSave({ ...rule, source: rule.source.trim().toLowerCase(), senders: typedList(senders), chats: typedList(chats), words: typedList(words) })
+              onSave({
+                ...rule,
+                source: rule.source.trim().toLowerCase(),
+                senders: typedList(senders),
+                chats: typedList(chats),
+                words: typedList(words),
+                events: typedList(events)
+              })
             )
           }
         >

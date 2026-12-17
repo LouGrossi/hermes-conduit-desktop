@@ -1008,6 +1008,7 @@ export function CronReportCard({ job, report, acted, at }: { job: string; report
  * An event a bot's rule brought to its Bot Chat (Edit Bot > Events), after the phone's ConnectorEventCard: who sent
  * it, where, its headline and the sender's words. The words are outside content, so they show as plain text, never
  * as Markdown. One that woke the bot has its reply right below, so folded it is one line, as a report it acts on is.
+ * A webhook event's link (its issue or pull request) opens in the browser, a web page only.
  */
 export function ConnectorEventCard({ event, at }: { event: ConnectorEvent; at?: number }) {
   const [open, setOpen] = useState(false)
@@ -1017,7 +1018,7 @@ export function ConnectorEventCard({ event, at }: { event: ConnectorEvent; at?: 
   return (
     <div className={oneLine ? 'cron-report one-line' : 'cron-report'}>
       <div className="cron-report-head">
-        <Icon name="envelope" />
+        <Icon name={event.source === 'Webhook' || event.source === 'MCP' ? 'bolt' : 'envelope'} />
         <strong>{event.rule}</strong>
         {oneLine ? <span className="meta">{meta}</span> : null}
         <span className="spacer" />
@@ -1031,6 +1032,11 @@ export function ConnectorEventCard({ event, at }: { event: ConnectorEvent; at?: 
         <>
           {event.headline ? <strong className="connector-event-headline">{event.headline}</strong> : null}
           {event.words ? <div className={open ? 'cron-report-body connector-event-words' : 'cron-report-body connector-event-words folded'}>{event.words}</div> : null}
+          {event.link ? (
+            <a className="link connector-event-link" href={event.link} target="_blank" rel="noreferrer">
+              {t('Open {name}', { name: new URL(event.link).hostname })}
+            </a>
+          ) : null}
           <span className="meta">{meta}</span>
         </>
       )}

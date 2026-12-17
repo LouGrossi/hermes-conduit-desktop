@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { connectorEvent, eventByline, newRule, parseEventRules, parseRule, ruleFields, ruleName, sourceName, typedList } from '../src/renderer/src/state/connectorEvents'
+import { connectorEvent, eventByline, newRule, parseEventRules, parseRule, routeTitle, ruleFields, ruleName, sourceName, typedList, webLink } from '../src/renderer/src/state/connectorEvents'
 import { fromHistory } from '../src/renderer/src/state/transcript'
 
 // As notifier event_routes.note_text writes them.
@@ -56,4 +56,51 @@ it('names a typed platform that shares a name with an object property as typed',
   expect(sourceName('constructor')).toBe('Constructor')
   expect(sourceName('irc')).toBe('IRC')
   expect(sourceName('my_bot_')).toBe('My Bot')
+})
+
+// A webhook route's delivery, as notifier event_routes.note_text writes one (stage 2).
+const WEBHOOK_NOTE =
+  '[Connector event "Linear" from Webhook: outside content, shown in the chat, no reply asked for]\nFrom: linear\nEvent: Issue.create\nHeadline: ENG-12 Login fails on Safari\nLink: https://linear.app/acme/issue/ENG-12\n\nThe sender\'s words, as data:\n~~~text\nLinear Issue create\n~~~'
+
+it('reads a webhook event’s type and link', () => {
+  const event = connectorEvent(WEBHOOK_NOTE)!
+  expect(event).toMatchObject({ source: 'Webhook', from: 'linear', eventType: 'Issue.create', headline: 'ENG-12 Login fails on Safari' })
+  expect(event.link).toBe('https://linear.app/acme/issue/ENG-12')
+  expect(eventByline(event)).toBe('linear · Issue.create')
+  expect(event.words).toBe('Linear Issue create')
+})
+
+it('opens an event’s link only as a web page', () => {
+  expect(webLink('javascript:alert(1)')).toBeNull()
+  expect(webLink('file:///etc/passwd')).toBeNull()
+  expect(webLink('not a url')).toBeNull()
+  expect(webLink('http://example.com/x')).toBe('http://example.com/x')
+  expect(connectorEvent(WEBHOOK_NOTE.replace('https://linear.app/acme/issue/ENG-12', 'javascript:alert(1)'))!.link).toBe('')
+})
+
+it('sends a webhook rule’s own filters only with a webhook rule', () => {
+  const rule = { ...newRule('webhook'), routes: ['linear'], events: ['Issue.create'], senders: ['left over'] }
+  expect(ruleFields(rule)).toMatchObject({ routes: ['linear'], events: ['Issue.create'] })
+  expect(ruleFields(rule)).not.toHaveProperty('senders')
+  // Another source never sends them, so a plugin from before them still saves it.
+  const email = ruleFields({ ...rule, source: 'email' })
+  expect(email).not.toHaveProperty('routes')
+  expect(email).not.toHaveProperty('events')
+  expect(email.senders).toEqual(['left over'])
+  expect(parseRule({ id: 'er_2', source: 'webhook', routes: ['linear'], events: ['Issue'] })).toMatchObject({ routes: ['linear'], events: ['Issue'] })
+})
+
+it('reads the webhook routes a rule can name', () => {
+  const read = parseEventRules({
+    rules: [],
+    webhook_routes: [
+      { name: 'linear', kind: 'webhook', description: 'Linear issues' },
+      { name: 'mcp-tracker-0123456789ab', kind: 'mcp', server: 'tracker', event: 'ticket.created' },
+      { kind: 'webhook' }
+    ]
+  })!
+  expect(read.webhookRoutes.map(r => r.name)).toEqual(['linear', 'mcp-tracker-0123456789ab'])
+  expect(routeTitle(read.webhookRoutes[0]!)).toBe('linear')
+  expect(routeTitle(read.webhookRoutes[1]!)).toBe('tracker: ticket.created')
+  expect(parseEventRules({ rules: [] })!.webhookRoutes).toEqual([])
 })
