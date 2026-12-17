@@ -54,8 +54,9 @@ export function OwnPeersSection({ host }: { host: string }) {
     } catch (error) {
       if (at === current.current) {
         setActionError(t('Could not change {name}: {reason}', { name: ownPeerName(peer), reason: linksMessage(error) }))
-        // The mark may have been saved before the answer was lost: show what the plugin keeps now.
-        void load(at)
+        // The mark may have been saved before the answer was lost: show what the plugin keeps now, with the
+        // switches held until it's read, so another save can't drop that read.
+        await load(at)
       }
     } finally {
       if (at === current.current) setChanging(prior => (prior === peer.id ? null : prior))
