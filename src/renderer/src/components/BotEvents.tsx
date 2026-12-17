@@ -19,6 +19,8 @@ import {
 } from '../state/connectorEvents'
 import { Select } from './Select'
 
+const OTHER = '\u0000other'
+
 const OUTCOME_TITLES: Record<Outcome, () => string> = {
   delivered: () => t('Delivered'),
   queued: () => t('Queued'),
@@ -134,9 +136,16 @@ export function BotEvents({ bot, botName, host }: { bot: string; botName: string
               {t('Add Rule')}
             </button>
           )}
+          {/* Refresh is always there: an event sent to try a new rule shows here once it's read again. */}
+          <div className="bot-hold-head">
+            <h3>{t('Recent Events')}</h3>
+            <span className="spacer" />
+            <button className="secondary" onClick={() => void load()}>
+              {t('Refresh')}
+            </button>
+          </div>
           {rules.log.length ? (
             <>
-              <h3>{t('Recent Events')}</h3>
               <ul className="bot-holds-list">
                 {rules.log.slice(0, 20).map((entry, index) => (
                   <li key={`${index}:${entry.at}`} className="bot-hold">
@@ -177,7 +186,9 @@ function RuleEditor({
   const [words, setWords] = useState(start.words.join(', '))
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
-  const sources = offered.includes(rule.source) ? offered : [...offered, rule.source]
+  // Other types any platform the bot's gateway serves, by Hermes' name for it (irc, google_chat).
+  const [typesSource, setTypesSource] = useState(false)
+  const sources = offered.includes(start.source) ? offered : [...offered, start.source]
   const change = (patch: Partial<EventRule>) => setRule(current => ({ ...current, ...patch }))
 
   const run = async (action: () => Promise<void>) => {
@@ -204,14 +215,26 @@ function RuleEditor({
       <input type="text" placeholder={t('Name (optional)')} aria-label={t('Name (optional)')} value={rule.name} disabled={busy} onChange={e => change({ name: e.target.value })} />
       <div className="pset-row">
         <span>{t('Platform')}</span>
-        <Select className="language-select" value={rule.source} disabled={busy} onChange={value => change({ source: value })}>
+        <Select
+          className="language-select"
+          value={typesSource ? OTHER : rule.source}
+          disabled={busy}
+          onChange={value => {
+            setTypesSource(value === OTHER)
+            change({ source: value === OTHER ? '' : value })
+          }}
+        >
           {sources.map(s => (
             <option key={s} value={s}>
               {sourceName(s)}
             </option>
           ))}
+          <option value={OTHER}>{t('Other')}</option>
         </Select>
       </div>
+      {typesSource ? (
+        <input type="text" placeholder={t('Platform')} aria-label={t('Platform')} value={rule.source} disabled={busy} onChange={e => change({ source: e.target.value })} />
+      ) : null}
       <input type="text" placeholder={t('Senders')} aria-label={t('Senders')} value={senders} disabled={busy} onChange={e => setSenders(e.target.value)} />
       <p className="meta">{t('Addresses, names or ids, separated by commas. @example.com matches a whole domain.')}</p>
       <input type="text" placeholder={t('Chats or channels')} aria-label={t('Chats or channels')} value={chats} disabled={busy} onChange={e => setChats(e.target.value)} />
@@ -264,8 +287,12 @@ function RuleEditor({
         </button>
         <button
           className="primary"
-          disabled={busy}
-          onClick={() => void run(() => onSave({ ...rule, senders: typedList(senders), chats: typedList(chats), words: typedList(words) }))}
+          disabled={busy || !rule.source.trim()}
+          onClick={() =>
+            void run(() =>
+              onSave({ ...rule, source: rule.source.trim().toLowerCase(), senders: typedList(senders), chats: typedList(chats), words: typedList(words) })
+            )
+          }
         >
           {t('Save')}
         </button>
