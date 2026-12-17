@@ -125,6 +125,7 @@ export function BotEvents({ bot, botName, host }: { bot: string; botName: string
               onSave={async rule => {
                 const saved = await saveEventRule(http, bot, rule)
                 generation.current++
+                setLoadError(false)
                 setRules(saved)
                 setEditing(null)
               }}
@@ -133,6 +134,7 @@ export function BotEvents({ bot, botName, host }: { bot: string; botName: string
                   ? async () => {
                       const saved = await removeEventRule(http, bot, editing.id)
                       generation.current++
+                      setLoadError(false)
                       setRules(saved)
                       setEditing(null)
                     }
