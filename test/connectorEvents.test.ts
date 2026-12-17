@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { connectorEvent, eventByline, newRule, parseEventRules, parseRule, ruleFields, ruleName, typedList } from '../src/renderer/src/state/connectorEvents'
+import { connectorEvent, eventByline, newRule, parseEventRules, parseRule, ruleFields, ruleName, sourceName, typedList } from '../src/renderer/src/state/connectorEvents'
 import { fromHistory } from '../src/renderer/src/state/transcript'
 
 // As notifier event_routes.note_text writes them.
@@ -50,4 +50,9 @@ it('reads the routes’ answer', () => {
   expect(read.log.map(e => e.outcome)).toEqual(['delivered'])
   expect(read.sources[0]).toBe('email')
   expect(parseEventRules({ ok: true })).toBeNull()
+})
+
+it('names a typed platform that shares a name with an object property as typed', () => {
+  expect(sourceName('constructor')).toBe('Constructor')
+  expect(sourceName('irc')).toBe('IRC')
 })
