@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it } from 'vitest'
-import { botUnread, loadBotsSeen, roomUnread, saveBotsSeen, seeBot, seedRooms, seeRoom, type BotsSeen } from '../src/renderer/src/state/botsUnread'
+import { botUnread, loadBotsSeen, mergeBotsSeen, roomUnread, saveBotsSeen, seeBot, seedRooms, seeRoom, type BotsSeen } from '../src/renderer/src/state/botsUnread'
 
 const seen = (): BotsSeen => ({ baseline: 1000, bots: {}, rooms: {} })
 const host = 'https://home.example'
@@ -42,5 +42,13 @@ describe("the bots list's unread dots (hermes-conduit issue 4349)", () => {
     expect(again.baseline).toBe(5000)
     expect(botUnread(again, host, { name: 'Atlas', lastActive: 6000 })).toBe(false)
     expect(roomUnread(again, host, { roomId: 'r1', latestSeq: 3 })).toBe(true)
+  })
+
+  it("keeps another window's marks when two write", () => {
+    const mine = seeBot(seen(), host, 'Atlas', 2000)
+    const theirs = seeRoom(seeBot(seen(), host, 'Atlas', 1500), host, 'r1', 7)
+    const both = mergeBotsSeen(theirs, mine)
+    expect(both.bots[`${host}\tatlas`]).toBe(2000)
+    expect(both.rooms[`${host}\tr1`]).toBe(7)
   })
 })

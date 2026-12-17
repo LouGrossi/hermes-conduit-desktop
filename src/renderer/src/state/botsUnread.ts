@@ -90,6 +90,16 @@ export function seedRooms(seen: BotsSeen, host: string, rooms: readonly { roomId
   return next
 }
 
+/** Two copies as one: each bot and room at the later of the two, so no window's mark is lost. */
+export function mergeBotsSeen(a: BotsSeen, b: BotsSeen): BotsSeen {
+  const later = (x: Record<string, number>, y: Record<string, number>) => {
+    const out = { ...x }
+    for (const [key, value] of Object.entries(y)) if (!(key in out) || value > out[key]) out[key] = value
+    return out
+  }
+  return { baseline: Math.min(a.baseline, b.baseline), bots: later(a.bots, b.bots), rooms: later(a.rooms, b.rooms) }
+}
+
 /** The window's bots' and rooms' read state, saved as it changes; `storage` events keep windows in step. */
 export function useBotsSeen(): [BotsSeen, (change: (current: BotsSeen) => BotsSeen) => void] {
   const [seen, setSeen] = useState<BotsSeen>(() => {
@@ -108,8 +118,11 @@ export function useBotsSeen(): [BotsSeen, (change: (current: BotsSeen) => BotsSe
   const update = useCallback((change: (current: BotsSeen) => BotsSeen) => {
     setSeen(current => {
       const next = change(current)
-      if (next !== current) saveBotsSeen(next)
-      return next
+      if (next === current) return current
+      // Every window writes this one key: what another saved since this window last heard stays (GLM, desktop#2005).
+      const merged = mergeBotsSeen(loadBotsSeen(next.baseline), next)
+      saveBotsSeen(merged)
+      return merged
     })
   }, [])
   return [seen, update]

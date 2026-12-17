@@ -896,12 +896,22 @@ export function BotsHome({
       </div>
     );
   })() : null;
+  /** Whether the tile's Bot Chat is the one on screen. */
+  const tileOpen = (tile: MixedTile) =>
+    (side.openHost ? !tile.own && tile.host === side.openHost : tile.own) &&
+    !side.openRoomId &&
+    !!side.openProfile &&
+    side.openProfile.toLowerCase() === tile.bot.name.toLowerCase();
   /** A category's heading: a click folds it; folded, its faces small and what its bots wait on you for. A bot dropped on it files there. */
   const heading = (section: CategorySection<MixedTile>) => {
     const isFolded = !sectionOpen(folded, section.key, searching ? botQuery : "");
     const waiting = isFolded
       ? section.items.reduce((sum, tile) => sum + ((tile.own ? work?.get(tile.bot.name) : otherWork?.get(keptWorkKey(tile.host, tile.bot.name)))?.needsYou ?? 0), 0)
       : 0;
+    // Folded, a heading wears the dot for what it hides (GLM, desktop#2005), as the chat list's do.
+    const unreadInside = isFolded && !waiting
+      && (section.items.some((tile) => !tileOpen(tile) && (botUnread?.(tile) ?? false))
+        || roomsIn(section.name).some((room) => !(!side.openHost && side.openRoomId === room.roomId) && (roomUnread?.(room) ?? false)));
     const title = section.name ?? t("Other");
     const editable = !!(section.name && onEdit && categories);
     const menuOpen = !!(section.name && headingMenu && sameCategory(headingMenu.name, section.name));
@@ -938,6 +948,7 @@ export function BotsHome({
           </span>
         ) : null}
         {waiting ? <span className="bot-category-waiting" title={t("Needs you")}>{waiting}</span> : null}
+        {unreadInside ? <span className="unread-dot bot-category-unread" role="img" aria-label={t("Unread")} /> : null}
         {editable ? (
           <button
             type="button"
@@ -1176,11 +1187,7 @@ export function BotsHome({
   const botRow = (tile: MixedTile, pinned = false) => {
     const { bot } = tile;
 
-    const open =
-      (side.openHost ? !tile.own && tile.host === side.openHost : tile.own) &&
-      !side.openRoomId &&
-      !!side.openProfile &&
-      side.openProfile.toLowerCase() === bot.name.toLowerCase();
+    const open = tileOpen(tile);
     const picked = tile.own ? (draft?.members.includes(bot.name) ?? false) : draftFar.some((m) => m.key === tile.key);
     const pill = workPill(tile.own ? work?.get(bot.name) : otherWork?.get(keptWorkKey(tile.host, bot.name)));
     const badge = tile.own ? ownBadge : (badgeFor?.(tile.host) ?? null);
