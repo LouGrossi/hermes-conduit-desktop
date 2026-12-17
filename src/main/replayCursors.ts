@@ -54,6 +54,19 @@ export class ReplayCursors {
     for (const [key, cursor] of [...this.cursors]) if (cursor === kept) this.cursors.delete(key)
   }
 
+  /** A dashboard's cursors, each with every id that shares it, oldest first: what `note` takes back. */
+  groups(dashboard: string): [string[], ReplayCursor][] {
+    const prefix = `${dashboard}\n`
+    const byCursor = new Map<ReplayCursor, string[]>()
+    for (const [key, cursor] of this.cursors) {
+      if (!key.startsWith(prefix)) continue
+      const ids = byCursor.get(cursor) ?? []
+      ids.push(key.slice(prefix.length))
+      byCursor.set(cursor, ids)
+    }
+    return [...byCursor].map(([cursor, ids]) => [ids, { ...cursor }])
+  }
+
   /** An event moves a kept cursor forward, never back; an event alone names no epoch. */
   advance(dashboard: string, session: string, sequence: number): void {
     const cursor = this.cursors.get(ReplayCursors.key(dashboard, session))

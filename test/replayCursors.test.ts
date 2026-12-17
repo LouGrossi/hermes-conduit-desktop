@@ -35,4 +35,18 @@ describe('replay cursors', () => {
     expect(cursors.cursor('d', 'runtime')).toBeUndefined()
     expect(cursors.cursor('d', 'stored')).toBeUndefined()
   })
+
+  it('lists a dashboard\'s cursors with the ids that share each, for a hand-over to note back', () => {
+    const kept = new ReplayCursors()
+    kept.note('https://a', ['run-1', 'chat-1'], { epoch: 'ep', sequence: 3 })
+    kept.note('https://a', ['chat-2'], { epoch: 'ep', sequence: 7 })
+    kept.note('https://b', ['chat-3'], { epoch: 'ep', sequence: 1 })
+    const groups = kept.groups('https://a')
+    expect(groups).toEqual([[['run-1', 'chat-1'], { epoch: 'ep', sequence: 3 }], [['chat-2'], { epoch: 'ep', sequence: 7 }]])
+    const taken = new ReplayCursors()
+    for (const [ids, cursor] of groups) taken.note('https://a', ids, cursor)
+    taken.advance('https://a', 'run-1', 5)
+    expect(taken.cursor('https://a', 'chat-1')).toEqual({ epoch: 'ep', sequence: 5 })
+    expect(taken.cursor('https://b', 'chat-3')).toBeUndefined()
+  })
 })

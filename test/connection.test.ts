@@ -993,6 +993,41 @@ describe('Needs you requests', () => {
     expect(asked).toEqual(['preview.act:srq-30'])
   })
 
+  it('hands over the chats its socket resumed and their cursors: no replay on it, one on the next socket', async () => {
+    const one = harness()
+    await one.connection.signIn({ url: 'https://b', method: 'token', token: 'tok' })
+    await tick()
+    const socket = one.sockets[0]!
+    const opened = one.connection.rpc('session.resume', { session_id: 'live-7' })
+    await replyTo(socket, 'session.resume', { session_id: 'live-7', replay_epoch: 'ep', last_sequence: 4, prompts: [] })
+    await opened
+    const two = harness({ hosts: true })
+    two.hostList.save({ url: 'https://b', method: 'token', token: 'tok' })
+    two.hostList.save({ url: 'https://a', method: 'token', token: 'tok' })
+    expect(two.connection.switchHost('https://b', () => one.connection.handOver())).toBe(true)
+    await tick()
+    const before = socket.sent.length
+    const again = two.connection.rpc('session.resume', { session_id: 'live-7' })
+    await until(() => sentFrames(socket).slice(before).some(f => f.method === 'session.resume'))
+    expect(sentFrames(socket).slice(before).map(f => f.method)).toEqual(['session.resume'])
+    await replyTo(socket, 'session.resume', { session_id: 'live-7', prompts: [] })
+    await again
+    socket.serverDrops()
+    two.timers.at(-1)!()
+    await tick()
+    await tick()
+    const next = two.sockets.at(-1)!
+    const from = next.sent.length
+    const reopened = two.connection.rpc('session.resume', { session_id: 'live-7' })
+    await until(() => sentFrames(next).slice(from).some(f => f.method === 'session.resume'))
+    const replay = sentFrames(next).slice(from)[0]!
+    expect(replay.method).toBe('session.events.since')
+    expect(replay.params).toMatchObject({ session_id: 'live-7', last_seen: 4, replay_epoch: 'ep' })
+    next.serverSends({ jsonrpc: '2.0', id: replay.id, result: { events: [], snapshot_required: false } })
+    await replyTo(next, 'session.resume', { session_id: 'live-7', prompts: [] })
+    await reopened
+  })
+
   it('reads the bots’ names on the socket it took up when none came over with it', async () => {
     type Titled = { botTitles: Map<string, string>; botTitlesHost: string }
     const one = harness()
@@ -1308,10 +1343,41 @@ describe('Needs you requests', () => {
     const b = h.connection.rpc('session.resume', { session_id: 'live-5' })
     await until(() => sentFrames(second).filter(f => f.method === 'session.resume').length === 2)
     expect(sentFrames(second).slice(before).map(f => f.method)).toEqual(['session.events.since', 'session.resume', 'session.resume'])
+    const replay = sentFrames(second).slice(before)[0]!
+    second.serverSends({ jsonrpc: '2.0', id: replay.id, result: { events: [], snapshot_required: false } })
     for (const frame of sentFrames(second).slice(before).filter(f => f.method === 'session.resume')) {
       second.serverSends({ jsonrpc: '2.0', id: frame.id, result: { session_id: 'live-5', prompts: [] } })
     }
     await Promise.all([a, b])
+  })
+
+  it('keeps a chat held when the racing resume that sent its replay fails after the other landed', async () => {
+    const h = await open()
+    const first = h.sockets[0]!
+    const opened = h.connection.rpc('session.resume', { session_id: 'live-6' })
+    await replyTo(first, 'session.resume', { session_id: 'live-6', replay_epoch: 'ep', last_sequence: 1, prompts: [] })
+    await opened
+    first.serverDrops()
+    h.timers.at(-1)!()
+    await tick()
+    await tick()
+    const second = h.sockets.at(-1)!
+    const before = second.sent.length
+    const a = h.connection.rpc('session.resume', { session_id: 'live-6' }).then(() => 'landed', () => 'failed')
+    const b = h.connection.rpc('session.resume', { session_id: 'live-6' }).then(() => 'landed', () => 'failed')
+    await until(() => sentFrames(second).filter(f => f.method === 'session.resume').length === 2)
+    const [replay, sentA, sentB] = sentFrames(second).slice(before)
+    second.serverSends({ jsonrpc: '2.0', id: replay!.id, result: { events: [], snapshot_required: false } })
+    // The one that sent no replay lands; the one that sent it fails.
+    second.serverSends({ jsonrpc: '2.0', id: sentB!.id, result: { session_id: 'live-6', prompts: [] } })
+    second.serverSends({ jsonrpc: '2.0', id: sentA!.id, error: { code: -32000, message: 'busy' } })
+    expect(await Promise.all([a, b])).toEqual(['failed', 'landed'])
+    const later = second.sent.length
+    const again = h.connection.rpc('session.resume', { session_id: 'live-6' })
+    await until(() => sentFrames(second).slice(later).some(f => f.method === 'session.resume'))
+    expect(sentFrames(second).slice(later).map(f => f.method)).toEqual(['session.resume'])
+    await replyTo(second, 'session.resume', { session_id: 'live-6', prompts: [] })
+    await again
   })
 
   it('sends no replay for a chat no socket has resumed', async () => {
