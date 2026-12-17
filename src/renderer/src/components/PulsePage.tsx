@@ -743,7 +743,7 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
             ) : null}
             {(feed?.lostAccess ?? []).map(lost => (
               // A source shared with Pulse that stopped syncing (plugin 0.293.0).
-              <p key={lost.source} className="pset-warn pulse-trouble" role="status">
+              <p key={`${lost.source}:${lost.device}:${lost.since}`} className="pset-warn pulse-trouble" role="status">
                 {lostAccessLine(lost, language)}
               </p>
             ))}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { amount, extraActions, askAction, lookDay, move, parseLook, pastLimit, relativeDay } from '../src/renderer/src/state/pulseLook'
+import { amount, extraActions, askAction, lookDay, lookStyle, move, parseLook, pastLimit, relativeDay } from '../src/renderer/src/state/pulseLook'
 import { parseCard, wasUpdated } from '../src/renderer/src/state/pulse'
 
 describe('Pulse looks', () => {
@@ -24,6 +24,7 @@ describe('Pulse looks', () => {
       ]
     })
     expect(askAction(look)?.value).toBe('Help me get ready.')
+    expect(lookStyle(look!.body)).toEqual({ tint: 'var(--pulse-cyan)', place: 'under' })
     expect(parseLook({ shape: 'prep', facts: { lines: [] } })?.body.shape).toBe('plain')
   })
 

@@ -473,6 +473,8 @@ export function topicTint(topic: string): string {
       return '#f97316'
     case 'next':
       return '#6366f1'
+    case 'prep':
+      return 'var(--pulse-cyan)'
     default:
       return 'var(--text-3)'
   }

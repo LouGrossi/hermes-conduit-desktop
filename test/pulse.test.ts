@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { restChoices, restTitle, actionMessage, backText, doItBots, doItMessage, doItOpensOwnChat, canAct, inProgressText, isInProgress, withTapHere, canBeDone, canPutAwayForGood, clearedTitle, freshAfterRead, heading, markSeenDue, SEEN_RETRY_MS, layout, lookedText, lostAccessLine, parseFeed } from '../src/renderer/src/state/pulse'
+import { restChoices, restTitle, actionMessage, backText, doItBots, doItMessage, doItOpensOwnChat, canAct, inProgressText, isInProgress, withTapHere, canBeDone, canPutAwayForGood, clearedTitle, freshAfterRead, heading, markSeenDue, SEEN_RETRY_MS, layout, lookedText, lostAccessLine, parseFeed, tint } from '../src/renderer/src/state/pulse'
 
 describe('Pulse Not now', () => {
   it('keeps existing choices until both capabilities are reported', () => {
@@ -72,6 +72,9 @@ describe('the Pulse feed', () => {
     expect([canAct(meeting), canBeDone(meeting), meeting.look.actions[0].label]).toEqual([false, true, 'Join'])
     expect(heading(found)).toBe('Worth knowing')
     expect(heading(followup)).toBe('Follow-ups')
+    // A calendar entry's prep: its heading, tinted like its lines.
+    const [prep] = parseFeed({ cards: [{ id: 10, kind: 'noticed', topic: 'prep', news: 'Get ready', created_at: 1 }] }).cards as [any]
+    expect([heading(prep), tint(prep)]).toEqual(['Getting ready', 'var(--pulse-cyan)'])
   })
 
   it('splits New, Earlier and Done and cleared', () => {
