@@ -35,9 +35,56 @@ export async function profileBusyMode(read: ConfigRead, profile?: string): Promi
   }
 }
 
-/** The profile's busy mode for a surface, read again when `refresh` changes (a visit to Settings). */
+const SAVED_KEY = 'conduit.busyModeSaved'
+const SAVED_EVENT = 'conduit:busy-mode-saved'
+
+/** Settings saved a profile's During a response: every window's surfaces in that profile read it again. */
+export function noteBusyModeSaved(profile: string): void {
+  const name = profile || 'default'
+  try {
+    // A changing value, so another window's storage event fires even for the same profile twice.
+    localStorage.setItem(SAVED_KEY, JSON.stringify({ profile: name, at: Date.now() }))
+  } catch {
+    // This window still hears it below.
+  }
+  window.dispatchEvent(new CustomEvent(SAVED_EVENT, { detail: name }))
+}
+
+/** Calls `saved` with the profile whose During a response Settings saved, here or in another window. */
+export function onBusyModeSaved(saved: (profile: string) => void): () => void {
+  const local = (event: Event) => saved(String((event as CustomEvent).detail ?? 'default'))
+  const stored = (event: StorageEvent) => {
+    if (event.key !== SAVED_KEY || !event.newValue) return
+    try {
+      const { profile } = JSON.parse(event.newValue) as { profile?: unknown }
+      saved(typeof profile === 'string' && profile ? profile : 'default')
+    } catch {
+      // Not ours.
+    }
+  }
+  window.addEventListener(SAVED_EVENT, local)
+  window.addEventListener('storage', stored)
+  return () => {
+    window.removeEventListener(SAVED_EVENT, local)
+    window.removeEventListener('storage', stored)
+  }
+}
+
+/**
+ * The profile's busy mode for a surface, read again when `refresh` changes (a
+ * visit to Settings) and whenever Settings saves the profile's During a
+ * response, in this window or another (a chat window, a beside pane).
+ */
 export function useBusyMode(profile: string | undefined, connected: boolean, refresh: unknown): BusyMode {
   const [mode, setMode] = useState<BusyMode>('interrupt')
+  const [saves, setSaves] = useState(0)
+  useEffect(
+    () =>
+      onBusyModeSaved(saved => {
+        if (saved === (profile || 'default')) setSaves(n => n + 1)
+      }),
+    [profile]
+  )
   useEffect(() => {
     if (!connected) return
     let live = true
@@ -50,7 +97,7 @@ export function useBusyMode(profile: string | undefined, connected: boolean, ref
     return () => {
       live = false
     }
-  }, [profile, connected, refresh])
+  }, [profile, connected, refresh, saves])
   return mode
 }
 

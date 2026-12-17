@@ -46,6 +46,15 @@ async function mount(props: Record<string, unknown>) {
 const labels = (host: HTMLElement) => [...host.querySelectorAll('.queue-actions button')].map(button => button.textContent)
 
 describe('the queue dock’s alternate busy-mode actions', () => {
+  it('offers no Interrupt, and Steer only where Hermes steers it, for a row with no words', async () => {
+    const pictureOnly = await mount({ busyMode: 'queue', onSteer: done, onInterrupt: done, rows: [row('a', { text: '@file:/tmp/a.png' })] })
+    expect(labels(pictureOnly.host)).toEqual(['Remove from queue'])
+    await act(async () => pictureOnly.root.unmount())
+    const steerable = await mount({ busyMode: 'queue', onSteer: done, onInterrupt: done, rows: [row('a', { text: '@file:/tmp/a.png', canSendNow: true })] })
+    expect(labels(steerable.host)).toEqual(['Steer', 'Remove from queue'])
+    await act(async () => steerable.root.unmount())
+  })
+
   it('offers Steer and Interrupt beside Remove from queue when During a response is Queue', async () => {
     const onSteer = vi.fn(async () => undefined)
     const onInterrupt = vi.fn(async () => undefined)

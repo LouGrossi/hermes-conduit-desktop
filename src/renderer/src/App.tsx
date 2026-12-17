@@ -4595,8 +4595,14 @@ function Shell({
                 chatKey={selected.id ?? 'new'}
                 busyMode={running ? busyMode : undefined}
                 onSendNow={sendQueuedNow}
-                onSteer={steerQueued}
-                onInterrupt={interruptQueued}
+                onSteer={async row => {
+                  const words = await steerQueued(row)
+                  if (words) setQuote(prefillRequest(words, botTitle))
+                }}
+                onInterrupt={async row => {
+                  const words = await interruptQueued(row)
+                  if (words) setQuote(prefillRequest(words, botTitle))
+                }}
                 onEdit={(row, text) => editQueued(row, withMentionNote(text, roster.bots, selected.profile ?? 'default'))}
                 onCancel={cancelQueued}
                 onDiscard={discardLost}

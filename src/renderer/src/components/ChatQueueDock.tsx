@@ -204,14 +204,16 @@ export function ChatQueueDock({
             ) : null}
             {row.readOnly || folded ? null : (
             <div className="queue-actions">
-              {busyMode === 'queue' && !isAutomated(row) && onSteer && onInterrupt ? (
+              {busyMode === 'queue' && !isAutomated(row) && onSteer && onInterrupt && (row.canSendNow || resendWords(row.text)) ? (
                 <>
                   <button className="link" disabled={busy} onClick={() => void act(row, () => onSteer(row))}>
                     {t('Steer')}
                   </button>
-                  <button className="link" disabled={busy} onClick={() => void act(row, () => onInterrupt(row))}>
-                    {t('Interrupt')}
-                  </button>
+                  {resendWords(row.text) ? (
+                    <button className="link" disabled={busy} onClick={() => void act(row, () => onInterrupt(row))}>
+                      {t('Interrupt')}
+                    </button>
+                  ) : null}
                 </>
               ) : row.canSendNow ? (
                 <button className="link" disabled={busy} onClick={() => void act(row, () => onSendNow(row))}>

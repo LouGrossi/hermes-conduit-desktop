@@ -6,7 +6,7 @@ import { useChat } from '../src/renderer/src/state/useChat'
 import { forgetTranscripts } from '../src/renderer/src/state/transcriptCache'
 import { forgetChatLengths } from '../src/renderer/src/state/chatLength'
 import { useTranscript } from '../src/renderer/src/state/transcriptStore'
-import { busyModeOf, sendIntoRunningTurn, useBusyMode } from '../src/renderer/src/state/busyMode'
+import { busyModeOf, sendIntoRunningTurn, useBusyMode, noteBusyModeSaved } from '../src/renderer/src/state/busyMode'
 import { turnControl } from '../src/renderer/src/state/turnControl'
 import { GatewayError } from '../src/renderer/src/gateway'
 import { dashboardProfilePath, noteDashboardProfiles, setDashboardProfilesHost } from '../src/renderer/src/state/dashboardProfile'
@@ -341,6 +341,25 @@ describe('the Webapp names what it acts on', () => {
     expect(hook.result().transcript.items.find(i => i.kind === 'user')).toMatchObject({ text: 'do this instead' })
   })
 
+  it('Interrupt on a queued message that named files sends its words only, as Resend does', async () => {
+    const hook = await runningChat()
+    let left: string | null = 'unset'
+    await act(async () => {
+      left = await hook.result().interruptQueued({ admissionId: 'adm-9', inputId: '', text: '@file:/tmp/a.png\n\nLook at this', status: 'queued', sequence: 1, canSendNow: false, canEdit: false, steering: false })
+    })
+    expect(left).toBeNull()
+    expect(sent('session.redirect')[0]?.params).toMatchObject({ text: 'Look at this' })
+  })
+
+  it('a queued message with no words stays queued: Interrupt sends nothing and cancels nothing', async () => {
+    const hook = await runningChat()
+    await act(async () => {
+      await hook.result().interruptQueued({ admissionId: 'adm-9', inputId: '', text: '@file:/tmp/a.png', status: 'queued', sequence: 1, canSendNow: false, canEdit: false, steering: false })
+    })
+    expect(sent('prompt.cancel')).toEqual([])
+    expect(sent('session.redirect')).toEqual([])
+  })
+
   it('a Webapp that takes no profile on a queue verb gets it without', async () => {
     answers['prompt.cancel'] = (params: Record<string, unknown>) => (params.profile ? refusal('invalid_params') : { ok: true, result: { status: 'terminal' } })
     const hook = await runningChat('yelan')
@@ -487,6 +506,22 @@ describe('busy mode', () => {
 })
 
 describe("the profile's busy mode for a surface (the queue dock's alternate actions)", () => {
+  it("reads again when Settings saves this profile's During a response, and not another's", async () => {
+    busy = 'interrupt'
+    const hook = renderHook((p: { profile?: string; refresh: number }) => useBusyMode(p.profile, true, p.refresh), { profile: 'yelan', refresh: 0 })
+    mounted.push(hook)
+    await settle()
+    expect(hook.result()).toBe('interrupt')
+    busy = 'queue'
+    await act(async () => noteBusyModeSaved('work'))
+    await settle()
+    expect(hook.result()).toBe('interrupt')
+    await act(async () => noteBusyModeSaved('yelan'))
+    await settle()
+    expect(hook.result()).toBe('queue')
+    expect(reads).toEqual(['/api/config?profile=yelan', '/api/config?profile=yelan'])
+  })
+
   it('reads display.busy_input_mode, an unset mode being Interrupt', async () => {
     busy = 'queue'
     const hook = renderHook((p: { profile?: string; refresh: number }) => useBusyMode(p.profile, true, p.refresh), { profile: 'yelan', refresh: 0 })

@@ -266,8 +266,14 @@ export function BesideChatPane({
         chatKey={chat.id}
         busyMode={transcript.running ? busyMode : undefined}
         onSendNow={sendQueuedNow}
-        onSteer={steerQueued}
-        onInterrupt={interruptQueued}
+        onSteer={async row => {
+          const words = await steerQueued(row)
+          if (words) setQuote(prefillRequest(words, author))
+        }}
+        onInterrupt={async row => {
+          const words = await interruptQueued(row)
+          if (words) setQuote(prefillRequest(words, author))
+        }}
         onEdit={(row, text) => editQueued(row, withMentionNote(text, roster.bots, profile))}
         onCancel={cancelQueued}
         onDiscard={discardLost}
