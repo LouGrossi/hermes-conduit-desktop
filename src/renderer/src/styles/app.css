@@ -5816,6 +5816,15 @@ html[data-window='quick'] body {
   opacity: 0.85;
 }
 
+/* What a run's notification came to (notifier issue 1490): a failure stands out. */
+.job-run-push {
+  display: block;
+}
+
+.job-run-push-failed {
+  color: var(--warning);
+}
+
 /* A script's run: its output, not a conversation (issue 3455). */
 .job-run-output {
   padding: 12px 14px;
@@ -12940,7 +12949,7 @@ div.agent-tool {
   color: var(--success, #2e9e5b);
 }
 .connection-row .meta.warns {
-  color: var(--warning, #c77700);
+  color: var(--warning);
 }
 .connection-row-head {
   display: flex;
@@ -15340,7 +15349,7 @@ button.secondary.danger {
 
 /* Settings > Wake phrase */
 .wake-settings .warns {
-  color: var(--warning, #c77700);
+  color: var(--warning);
 }
 .wake-download {
   display: flex;
@@ -15609,6 +15618,22 @@ button.secondary.danger {
 .bot-side-face .bot-tile-badge {
   right: -4px;
   bottom: -4px;
+}
+/* A reply not seen yet (hermes-conduit issue 4349): the chat list's gold dot on the face's top corner. */
+.bot-side-face .bot-unread-dot {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  margin: 0;
+  width: 10px;
+  height: 10px;
+  box-shadow: 0 0 0 2px var(--menu);
+}
+.bot-side-pin .bot-side-face .bot-unread-dot {
+  top: 0;
+  right: 2px;
+  width: 12px;
+  height: 12px;
 }
 .bot-side-face .bot-tile-badge .host-badge {
   width: 14px;
@@ -21398,3 +21423,9 @@ html[data-window='pet'][data-platform='linux'] body {
   gap: 12px;
 }
 
+/* A folded category's heading wears the dot for an unread bot or group chat it hides (issue 4349). */
+.bot-category-head .bot-category-unread {
+  width: 8px;
+  height: 8px;
+  flex: none;
+}
