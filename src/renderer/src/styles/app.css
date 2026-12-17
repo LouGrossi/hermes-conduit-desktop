@@ -11473,6 +11473,7 @@ div.agent-tool {
   --pulse-indigo: #5e5ce6;
   --pulse-pink: #ff375f;
   --pulse-mint: #63e6e2;
+  --pulse-cyan: #64d2ff;
 }
 @media (prefers-color-scheme: light) {
   :root {
@@ -11485,6 +11486,7 @@ div.agent-tool {
     --pulse-indigo: #3634a3;
     --pulse-pink: #d30f45;
     --pulse-mint: #008577;
+    --pulse-cyan: #0071a4;
   }
 }
 .pulse-card.framed {
@@ -11649,6 +11651,36 @@ div.agent-tool {
 .look-steps li.at {
   color: var(--text);
   font-weight: 600;
+}
+.look-prep {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+}
+.look-prep li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.look-prep p {
+  margin: 0;
+}
+.look-prep .meta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+.look-prep-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--look);
+  flex: none;
+  transform: translateY(-2px);
 }
 .look-step-dot {
   width: 12px;

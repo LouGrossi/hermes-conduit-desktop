@@ -3,6 +3,30 @@ import { amount, extraActions, askAction, lookDay, move, parseLook, pastLimit, r
 import { parseCard, wasUpdated } from '../src/renderer/src/state/pulse'
 
 describe('Pulse looks', () => {
+  it('reads a prep, each line naming where it came from (plugin pulse-prep)', () => {
+    const look = parseLook({
+      shape: 'prep',
+      facts: {
+        lines: [
+          { text: 'Dana still owes you the quote.', from: 'memory', title: 'Dana owes a quote' },
+          { text: ' You want a two-year term. ', from: 'chat', title: 'Lease' },
+          { text: '', from: 'chat' },
+          { text: 'From nowhere.', from: 'web' }
+        ]
+      },
+      actions: [{ label: 'Get ready', does: 'ask', say: 'Help me get ready.' }]
+    })
+    expect(look?.body).toEqual({
+      shape: 'prep',
+      lines: [
+        { text: 'Dana still owes you the quote.', from: 'memory', title: 'Dana owes a quote' },
+        { text: 'You want a two-year term.', from: 'chat', title: 'Lease' }
+      ]
+    })
+    expect(askAction(look)?.value).toBe('Help me get ready.')
+    expect(parseLook({ shape: 'prep', facts: { lines: [] } })?.body.shape).toBe('plain')
+  })
+
   it('reads each shape and falls back to plain', () => {
     expect(parseLook({ shape: 'date', facts: { day: '2026-11-21', what: 'Birthday', whose: 'Dana' } })?.body).toMatchObject({ shape: 'date', what: 'Birthday' })
     expect(parseLook({ shape: 'runs', facts: { job: 'b', results: ['ok', 'fail'] } })?.body).toEqual({ shape: 'runs', job: 'b', results: [true, false] })

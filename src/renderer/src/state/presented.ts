@@ -38,7 +38,12 @@ export const PRESENT_FEATURES = [
   'composed-cards',
   'placed-boards',
   // The plugin's `::conduit-pulse{…}` line is drawn as "Added to Pulse" (pulseAdded.ts, plugin 0.245.0).
-  'pulse-added'
+  'pulse-added',
+  // Pulse cards drawn from their picks (pulseLook.ts): every shape the phone draws, the number, waiting
+  // and found ones and a calendar entry's prep among them, so a desktop with no phone gets them too.
+  'pulse-looks',
+  'pulse-more-shapes',
+  'pulse-prep'
 ]
 /** The longest Say instead the host keeps. */
 export const MAX_EDIT_TEXT = 2000
