@@ -173,7 +173,10 @@ export function botsToAdd<B extends Pick<Bot, 'name' | 'title'> & { previousName
   const seated = new Set(room.members.filter(m => !m.peer).flatMap(m => [m.profile, m.memberId]).filter((n): n is string => !!n).map(n => n.toLowerCase()))
   const seats = seatable ? new Set(seatable.map(p => p.toLowerCase())) : null
   // A room keeps the name a bot joined with: one renamed since is still in it (phone issue 4793).
-  const isSeated = (bot: B) => [bot.name, ...(bot.previousNames ?? [])].some(n => seated.has(n.toLowerCase()))
+  // A name another bot has now is that bot's seat, never an old name's.
+  const current = new Set(bots.map(b => b.name.toLowerCase()))
+  const isSeated = (bot: B) => seated.has(bot.name.toLowerCase()) ||
+    (bot.previousNames ?? []).some(n => !current.has(n.toLowerCase()) && seated.has(n.toLowerCase()))
   return bots.filter(bot => !isSeated(bot) && (!seats || seats.has(bot.name.toLowerCase())) && typeof rosterAfter(room, { add: bot }) !== 'string')
 }
 
