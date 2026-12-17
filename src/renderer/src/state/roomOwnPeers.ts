@@ -30,7 +30,7 @@ export function parseOwnPeers(value: unknown): RoomOwnPeer[] | null {
   return row.peers.flatMap((raw): RoomOwnPeer[] => {
     const peer = obj(raw)
     if (!peer || typeof peer.peer_id !== 'string' || !peer.peer_id || typeof peer.own !== 'boolean') return []
-    const handles = (Array.isArray(peer.handles) ? peer.handles : []).filter((h): h is string => typeof h === 'string' && !!h)
+    const handles = (Array.isArray(peer.handles) ? peer.handles : []).flatMap(h => (typeof h === 'string' && h.trim() ? [h.trim()] : []))
     const rooms = (Array.isArray(peer.rooms) ? peer.rooms : []).flatMap(room => {
       const name = typeof obj(room)?.name === 'string' ? (obj(room)!.name as string).trim() : ''
       return name ? [name] : []

@@ -6,7 +6,7 @@ describe('Your other Hermes', () => {
     const peers = parseOwnPeers({
       ok: true,
       peers: [
-        { peer_id: 'p1', handles: ['ana', '', 3], rooms: [{ room_id: 'r1', name: ' Plans ' }, { room_id: 'r2', name: '' }], own: true },
+        { peer_id: 'p1', handles: [' ana ', '', '  ', 3], rooms: [{ room_id: 'r1', name: ' Plans ' }, { room_id: 'r2', name: '' }], own: true },
         { peer_id: 'p2', own: false },
         { peer_id: '', own: true },
         { peer_id: 'p3' }

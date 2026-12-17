@@ -72,6 +72,7 @@ export function OwnPeersSection({ host }: { host: string }) {
               />
               <span>
                 <strong>{ownPeerName(peer)}</strong>
+                {changing === peer.id ? <span className="meta"> {t('Working…')}</span> : null}
                 {peer.rooms.length ? <span className="meta"> {t('In {rooms}', { rooms: peer.rooms.join(', ') })}</span> : null}
               </span>
             </label>
