@@ -60,7 +60,7 @@ async function until(done: () => boolean) {
   for (let i = 0; i < 200 && !done(); i++) await tick()
 }
 
-function harness(opts: { ticketsBeforeExpiry?: number; hosts?: boolean; forgetBrowsers?: (url: string) => void; ready?: Record<string, unknown> | null; deviceClosed?: (url: string) => void } = {}) {
+function harness(opts: { ticketsBeforeExpiry?: number; hosts?: boolean; forgetBrowsers?: (url: string) => void; ready?: Record<string, unknown> | null; deviceClosed?: (url: string) => void; windowRequest?: (method: string, params: Record<string, unknown>, id: string) => Promise<Record<string, unknown>> | null } = {}) {
   let session = 0
   let tickets = 0
   const log: string[] = []
@@ -104,6 +104,7 @@ function harness(opts: { ticketsBeforeExpiry?: number; hosts?: boolean; forgetBr
     onRequests: list => requests.push(list),
     ...(opts.forgetBrowsers ? { forgetBrowsers: opts.forgetBrowsers } : {}),
     ...(opts.deviceClosed ? { deviceClosed: opts.deviceClosed } : {}),
+    ...(opts.windowRequest ? { windowRequest: opts.windowRequest } : {}),
     setTimeout: fn => timers.push(fn),
     clearTimeout: () => undefined
   })
@@ -1145,6 +1146,94 @@ describe('Needs you requests', () => {
     h.sockets[0]!.serverDrops()
     expect(h.connection.requests()).toEqual([])
     expect(h.requests.at(-1)).toEqual([])
+  })
+
+  it("sends the chat's replay cursor just ahead of its resume on the next socket, never on the one that holds it", async () => {
+    const h = await open()
+    const first = h.sockets[0]!
+    const opened = h.connection.rpc('session.resume', { session_id: 'live-1', profile: 'furina' })
+    await replyTo(first, 'session.resume', { session_id: 'live-1', replay_epoch: 'ep', last_sequence: 10, prompts: [] })
+    await opened
+    first.serverSends({ jsonrpc: '2.0', method: 'event', params: { type: 'status.update', session_id: 'live-1', seq: 14, payload: {} } })
+    // The socket already holds the chat: a plain resume.
+    const again = h.connection.rpc('session.resume', { session_id: 'live-1', profile: 'furina' })
+    await replyTo(first, 'session.resume', { session_id: 'live-1', prompts: [] })
+    await again
+    expect(sentFrames(first).filter(f => f.method === 'session.events.since')).toEqual([])
+
+    first.serverDrops()
+    h.timers.at(-1)!()
+    await tick()
+    await tick()
+    const second = h.sockets.at(-1)!
+    expect(second).not.toBe(first)
+    const before = second.sent.length
+    const reopened = h.connection.rpc('session.resume', { session_id: 'live-1', profile: 'furina' })
+    await until(() => sentFrames(second).some(f => f.method === 'session.resume'))
+    const frames = sentFrames(second).slice(before)
+    expect(frames.map(f => f.method)).toEqual(['session.events.since', 'session.resume'])
+    expect(frames[0]!.params).toEqual({ session_id: 'live-1', last_seen: 14, replay_epoch: 'ep', profile: 'furina' })
+    // Its answer is no caller's; the resume's lands as before.
+    second.serverSends({ jsonrpc: '2.0', id: frames[0]!.id, result: { events: [], snapshot_required: false } })
+    await replyTo(second, 'session.resume', { session_id: 'live-1', replay_epoch: 'ep', last_sequence: 20, prompts: [] })
+    await expect(reopened).resolves.toMatchObject({ session_id: 'live-1' })
+  })
+
+  it('forgets a cursor Hermes refuses to replay, so the next socket resumes plainly', async () => {
+    const h = await open()
+    const first = h.sockets[0]!
+    const opened = h.connection.rpc('session.resume', { session_id: 'live-3' })
+    await replyTo(first, 'session.resume', { session_id: 'live-3', replay_epoch: 'ep', last_sequence: 4, prompts: [] })
+    await opened
+    first.serverDrops()
+    h.timers.at(-1)!()
+    await tick()
+    await tick()
+    const second = h.sockets.at(-1)!
+    const before = second.sent.length
+    const reopened = h.connection.rpc('session.resume', { session_id: 'live-3' })
+    await until(() => sentFrames(second).some(f => f.method === 'session.resume'))
+    const replay = sentFrames(second).slice(before)[0]!
+    expect(replay.method).toBe('session.events.since')
+    second.serverSends({ jsonrpc: '2.0', id: replay.id, error: { code: -32602, message: 'refused' } })
+    await tick()
+    // A resume that names no cursor leaves none.
+    await replyTo(second, 'session.resume', { session_id: 'live-3', prompts: [] })
+    await reopened
+    second.serverDrops()
+    h.timers.at(-1)!()
+    await tick()
+    await tick()
+    const third = h.sockets.at(-1)!
+    const later = third.sent.length
+    const plain = h.connection.rpc('session.resume', { session_id: 'live-3' })
+    await until(() => sentFrames(third).some(f => f.method === 'session.resume'))
+    expect(sentFrames(third).slice(later).map(f => f.method)).toEqual(['session.resume'])
+    await replyTo(third, 'session.resume', { session_id: 'live-3', prompts: [] })
+    await plain
+  })
+
+  it('answers a request the replay and the resume both hand over once', async () => {
+    const asked: string[] = []
+    const h = harness({ windowRequest: (method, _params, id) => (asked.push(`${method}:${id}`), Promise.resolve({ ok: true })) })
+    await h.connection.signIn({ url: 'https://hermes.example', method: 'token', token: 'tok' })
+    await tick()
+    const socket = h.sockets.at(-1)!
+    const open = { id: 'srq-20', method: 'preview.act', params: { session_id: 'live-1', action: 'click' } }
+    socket.serverSends({ jsonrpc: '2.0', ...open })
+    const opened = h.connection.rpc('session.resume', { session_id: 'live-1' })
+    await replyTo(socket, 'session.resume', { session_id: 'live-1', prompts: [], open_requests: [open] })
+    await opened
+    expect(asked).toEqual(['preview.act:srq-20'])
+  })
+
+  it('sends no replay for a chat no socket has resumed', async () => {
+    const h = await open()
+    const socket = h.sockets[0]!
+    const opened = h.connection.rpc('session.resume', { session_id: 'live-2' })
+    await replyTo(socket, 'session.resume', { session_id: 'live-2', prompts: [] })
+    await opened
+    expect(sentFrames(socket).some(f => f.method === 'session.events.since')).toBe(false)
   })
 
   it('forgets requests when the socket goes', async () => {
