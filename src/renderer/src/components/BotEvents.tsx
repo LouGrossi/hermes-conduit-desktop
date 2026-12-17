@@ -8,6 +8,7 @@ import {
   newRule,
   readEventRules,
   removeEventRule,
+  isWebhookSource,
   routeSubtitle,
   routeTitle,
   ruleName,
@@ -218,7 +219,7 @@ function RuleEditor({
   const picked = (name: string) => rule.routes.some(r => r.toLowerCase() === name.toLowerCase())
   const pick = (name: string, on: boolean) =>
     change({ routes: [...rule.routes.filter(r => r.toLowerCase() !== name.toLowerCase()), ...(on ? [name] : [])] })
-  const webhook = rule.source === WEBHOOK
+  const webhook = isWebhookSource(rule.source)
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true)

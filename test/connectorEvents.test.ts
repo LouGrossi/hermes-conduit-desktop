@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { connectorEvent, eventByline, newRule, parseEventRules, parseRule, routeTitle, ruleFields, ruleName, sourceName, typedList, webLink } from '../src/renderer/src/state/connectorEvents'
+import { connectorEvent, eventByline, isWebhookSource, newRule, parseEventRules, parseRule, routeTitle, ruleFields, ruleName, sourceName, typedList, webLink } from '../src/renderer/src/state/connectorEvents'
 import { fromHistory } from '../src/renderer/src/state/transcript'
 
 // As notifier event_routes.note_text writes them.
@@ -103,4 +103,12 @@ it('reads the webhook routes a rule can name', () => {
   expect(routeTitle(read.webhookRoutes[0]!)).toBe('linear')
   expect(routeTitle(read.webhookRoutes[1]!)).toBe('tracker: ticket.created')
   expect(parseEventRules({ rules: [] })!.webhookRoutes).toEqual([])
+})
+
+it('a platform typed as Webhook saves the webhook fields it shows', () => {
+  expect(isWebhookSource(' Webhook ')).toBe(true)
+  expect(isWebhookSource('email')).toBe(false)
+  const rule = { ...newRule(' Webhook '), routes: ['linear'], senders: ['amy'] }
+  expect(ruleFields(rule)).toMatchObject({ routes: ['linear'] })
+  expect('senders' in ruleFields(rule)).toBe(false)
 })
