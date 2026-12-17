@@ -310,7 +310,7 @@ export function MultiplayerPage({
       {capabilities.includes(LINK_ASKS_CAPABILITY) && linkedIds.length ? <LinkAsksSection host={host} linkIds={linkedIds} bots={bots} /> : null}
 
       {/* Hermes peers in rooms this Hermes hosts, marked as yours here (notifier#1644). */}
-      {capabilities.includes(ROOM_OWN_PEERS_CAPABILITY) ? <OwnPeersSection host={host} /> : null}
+      {capabilities.includes(ROOM_OWN_PEERS_CAPABILITY) ? <OwnPeersSection key={host} host={host} /> : null}
 
       {list?.invites.length ? (
         <section className="pset-section">
