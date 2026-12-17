@@ -300,6 +300,7 @@ import { CHAT_MOVED_KEY } from './state/projects'
 import { useAnsweringBots, useLiveStatus } from './state/liveStatus'
 import { loadPins, newPin, pinsOfChat, savePins, withoutChat, type PinnedReply } from './state/pinnedReplies'
 import { PinnedRepliesSheet, type PinControls } from './components/PinnedReplies'
+import { botUnread as isBotUnread, roomUnread as isRoomUnread, seeBot, seeRoom, seedRooms, useBotsSeen } from './state/botsUnread'
 import { loadMarks, saveMarksSoon, toggleStar, isStarred, isUnread as isRowUnread, showsUnread, projectChatUnread as projectChatUnreadIn, type ChatMarks } from './state/chatMarks'
 import { BADGE_MODE_EVENT, badgeCount, badgeImage, badgeWaitingIds, loadBadgeMode, type BadgeMode } from './state/appBadge'
 import { LIST_HIDING_EVENT, LIST_HIDING_KEYS, unreadListedIds, wantsProjectTree } from './state/listedChats'
@@ -2904,6 +2905,54 @@ function Shell({
   dockedRoomRef.current = dockedRoom
   /** The open room when someone else hosts it: read from this Hermes' copy, by its Link and room. */
   const [openCopy, setOpenCopy] = useState<string | null>(null)
+  // The bots list's unread dots (state/botsUnread, hermes-conduit issue 4349): a Bot Chat read up to
+  // its activity while it's on screen, here or docked from another dashboard, a room up to the newest
+  // event its log shows, and each room first listed read up to what it holds.
+  const [botsSeen, updateBotsSeen] = useBotsSeen()
+  const seenHost = status.url ?? ''
+  const openBotChatSeen = section === 'chats' && !dockedChat ? openBotChat : undefined
+  const dockedBotSeen =
+    section === 'chats' && dockedChat?.botChat ? otherBots.find(o => o.host === dockedChat.host && sameProfileAs(o.bot.name, dockedChat.profile)) : undefined
+  useEffect(() => {
+    if (openBotChatSeen) updateBotsSeen(current => seeBot(current, seenHost, openBotChatSeen.name, openBotChatSeen.lastActive))
+  }, [openBotChatSeen?.name, openBotChatSeen?.lastActive, seenHost, updateBotsSeen])
+  useEffect(() => {
+    if (dockedBotSeen) updateBotsSeen(current => seeBot(current, dockedBotSeen.host, dockedBotSeen.bot.name, dockedBotSeen.bot.lastActive))
+  }, [dockedBotSeen?.host, dockedBotSeen?.bot.name, dockedBotSeen?.bot.lastActive, updateBotsSeen])
+  useEffect(() => {
+    if (seenHost && groupRooms.rooms) updateBotsSeen(current => seedRooms(current, seenHost, groupRooms.rooms ?? []))
+  }, [groupRooms.rooms, seenHost, updateBotsSeen])
+  const openRoomSeen = section === 'room' ? openRoom : null
+  const openRoomListedSeq = openRoomSeen ? groupRooms.rooms?.find(r => r.roomId === openRoomSeen.roomId)?.latestSeq : undefined
+  useEffect(() => {
+    if (openRoomSeen) updateBotsSeen(current => seeRoom(current, seenHost, openRoomSeen.roomId, openRoomListedSeq ?? openRoomSeen.latestSeq))
+  }, [openRoomSeen?.roomId, openRoomListedSeq, seenHost, updateBotsSeen])
+  const openRoomSeenId = openRoomSeen?.roomId
+  const seeOpenRoomLog = useCallback(
+    (seq: number) => {
+      if (openRoomSeenId) updateBotsSeen(current => seeRoom(current, seenHost, openRoomSeenId, seq))
+    },
+    [openRoomSeenId, seenHost, updateBotsSeen]
+  )
+  const botFaceUnread = useCallback(
+    (tile: MixedTile) => isBotUnread(botsSeen, tile.own ? seenHost : tile.host, tile.bot),
+    [botsSeen, seenHost]
+  )
+  const roomFaceUnread = useCallback((room: Room, host?: string) => isRoomUnread(botsSeen, host ?? seenHost, room), [botsSeen, seenHost])
+  /** What wears a dot in the bots list, for the app icon's number: each Bot Chat by its id, so one that also waits counts once. */
+  const botsUnreadIds = useMemo(() => {
+    const ids: string[] = []
+    for (const bot of roster.bots ?? []) {
+      if (bot !== openBotChatSeen && isBotUnread(botsSeen, seenHost, bot)) ids.push(bot.botChatId ?? `bot:${seenHost}\t${bot.name}`)
+    }
+    for (const other of otherBots) {
+      if (other !== dockedBotSeen && isBotUnread(botsSeen, other.host, other.bot)) ids.push(other.bot.botChatId ?? `bot:${other.host}\t${other.bot.name}`)
+    }
+    for (const room of groupRooms.rooms ?? []) {
+      if (room.roomId !== openRoomSeen?.roomId && isRoomUnread(botsSeen, seenHost, room)) ids.push(`room:${room.roomId}`)
+    }
+    return ids
+  }, [roster.bots, otherBots, groupRooms.rooms, botsSeen, seenHost, openBotChatSeen, dockedBotSeen, openRoomSeen?.roomId])
   const shownCopy = openCopy ? roomCopies.copies.find(c => c.id === openCopy) : undefined
   const shownCopyRoom = useMemo(() => (shownCopy ? copyRoom(shownCopy) : null), [shownCopy])
   const shownCopyApprovals = useMemo(
@@ -3335,9 +3384,10 @@ function Shell({
       host: markHost
     }
     const unreadIds = unreadListedIds(listedRows, scope, hiding, row => showsUnread(marks, row, row.id === readRow?.id))
-    return badgeCount(badgeMode, needsCount, badgeWaiting, unreadIds)
+    // And what wears the unread dot in the bots list: Bot Chats and group chats (hermes-conduit issue 4349).
+    return badgeCount(badgeMode, needsCount, badgeWaiting, [...unreadIds, ...botsUnreadIds])
     // listHiding: read Show in All and the filters' choices again once the list changes one.
-  }, [badgeMode, needsCount, waitingIds, requests, chat.liveId, chat.storedId, waiting.rows, otherWaiting, listedRows, marks, readRow, chatProfile, botNames, projectFilter, markHost, listHiding])
+  }, [badgeMode, needsCount, waitingIds, requests, chat.liveId, chat.storedId, waiting.rows, otherWaiting, listedRows, marks, readRow, chatProfile, botNames, projectFilter, markHost, listHiding, botsUnreadIds])
   // The dashboard windows' own Hermes' share (a window per Hermes, stage 2b), which the main window draws with its own.
   const [windowsBadge, setWindowsBadge] = useState(0)
   useEffect(() => (DASHBOARD_WINDOW ? undefined : window.conduit.onWindowsBadge?.(setWindowsBadge)), [])
@@ -3976,6 +4026,8 @@ function Shell({
     // The group chat being started outlives the Bots list, which goes with its section (desktop#336).
     draft: botsDraft,
     onDraft: setBotsDraft,
+    botUnread: botFaceUnread,
+    roomUnread: roomFaceUnread,
     onOpenAppearance: () => {
       setSection('settings')
       setAppearanceRequest(Date.now())
@@ -4935,6 +4987,7 @@ function Shell({
             onSettingsRequestHandled={() => setRoomSettingsFor(null)}
             canContinueDiscussions={groupRooms.capabilities?.canContinue === true}
             canApprove={groupRooms.capabilities?.canApprove === true}
+            onSeen={seeOpenRoomLog}
           />
         ) : section === 'needs' ? (
           <NeedsYou

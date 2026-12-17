@@ -15592,6 +15592,22 @@ button.secondary.danger {
   right: -4px;
   bottom: -4px;
 }
+/* A reply not seen yet (hermes-conduit issue 4349): the chat list's gold dot on the face's top corner. */
+.bot-side-face .bot-unread-dot {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  margin: 0;
+  width: 10px;
+  height: 10px;
+  box-shadow: 0 0 0 2px var(--menu);
+}
+.bot-side-pin .bot-side-face .bot-unread-dot {
+  top: 0;
+  right: 2px;
+  width: 12px;
+  height: 12px;
+}
 .bot-side-face .bot-tile-badge .host-badge {
   width: 14px;
   height: 14px;

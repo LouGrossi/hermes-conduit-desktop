@@ -1,0 +1,46 @@
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from 'vitest'
+import { botUnread, loadBotsSeen, roomUnread, saveBotsSeen, seeBot, seedRooms, seeRoom, type BotsSeen } from '../src/renderer/src/state/botsUnread'
+
+const seen = (): BotsSeen => ({ baseline: 1000, bots: {}, rooms: {} })
+const host = 'https://home.example'
+
+describe("the bots list's unread dots (hermes-conduit issue 4349)", () => {
+  beforeEach(() => localStorage.clear())
+
+  it('reads a Bot Chat from before the first look as read, and a newer reply as unread until seen', () => {
+    let s = seen()
+    expect(botUnread(s, host, { name: 'Atlas', lastActive: 900 })).toBe(false)
+    expect(botUnread(s, host, { name: 'Atlas', lastActive: 2000 })).toBe(true)
+    expect(botUnread(s, host, { name: 'Atlas', lastActive: 2000 }, true)).toBe(false)
+    s = seeBot(s, host, 'Atlas', 2000)
+    expect(botUnread(s, host, { name: 'atlas', lastActive: 2000 })).toBe(false)
+    expect(botUnread(s, host, { name: 'Atlas', lastActive: 3000 })).toBe(true)
+    // Another dashboard's bot of the same name keeps its own.
+    expect(botUnread(s, 'https://far.example', { name: 'Atlas', lastActive: 2000 })).toBe(true)
+    expect(seeBot(s, host, 'Atlas', 1500)).toBe(s)
+    expect(botUnread(s, host, { name: 'Quiet' })).toBe(false)
+  })
+
+  it('starts a room read at what it held when first listed, and dots it for later messages until seen', () => {
+    let s = seedRooms(seen(), host, [{ roomId: 'r1', latestSeq: 10 }, { roomId: 'r2' }])
+    expect(roomUnread(s, host, { roomId: 'r1', latestSeq: 10 })).toBe(false)
+    expect(roomUnread(s, host, { roomId: 'r2', latestSeq: 4 })).toBe(false)
+    expect(seedRooms(s, host, [{ roomId: 'r1', latestSeq: 12 }])).toBe(s)
+    expect(roomUnread(s, host, { roomId: 'r1', latestSeq: 12 })).toBe(true)
+    expect(roomUnread(s, host, { roomId: 'r1', latestSeq: 12 }, true)).toBe(false)
+    s = seeRoom(s, host, 'r1', 12)
+    expect(roomUnread(s, host, { roomId: 'r1', latestSeq: 12 })).toBe(false)
+    expect(seeRoom(s, host, 'r1', 3)).toBe(s)
+  })
+
+  it('keeps its baseline and marks across a relaunch', () => {
+    const first = loadBotsSeen(5000)
+    expect(first.baseline).toBe(5000)
+    saveBotsSeen(seeRoom(seeBot(first, host, 'Atlas', 6000), host, 'r1', 2))
+    const again = loadBotsSeen(9000)
+    expect(again.baseline).toBe(5000)
+    expect(botUnread(again, host, { name: 'Atlas', lastActive: 6000 })).toBe(false)
+    expect(roomUnread(again, host, { roomId: 'r1', latestSeq: 3 })).toBe(true)
+  })
+})
