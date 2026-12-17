@@ -3541,8 +3541,8 @@ function Shell({
       // so does any other during a call in the docked chat.
       const callingHere = calling || (dockedCalling && !(docked && docked.chat.host === chat.host && docked.chat.id === chat.id))
       if (callingHere) {
-        // A window can't start a new chat or take words for its message box, so those wait for the call to end.
-        if (chat.fresh || chat.draft) {
+        // A window can't start a new chat, take words for its message box or send a new bot's hello, so those wait for the call to end.
+        if (chat.fresh || chat.draft || chat.ask) {
           void tell(t('End the call to open this chat'))
           return
         }
@@ -4809,7 +4809,7 @@ function Shell({
                 // Its Bots grid and the sheet's taken names read that dashboard again now, not at the next minute's read.
                 window.dispatchEvent(new Event(KEPT_BOTS_CHANGED))
                 if (bot) openNewOtherBot({ host, bot }, introduce ? t('Hey, tell me about yourself!') : undefined)
-                else if (!warning) setBotNotice(t('The bot was created on {host}. Open it from Bots.', { host: hostName(host) }))
+                else setBotNotice([warning, t('The bot was created on {host}. Open it from Bots.', { host: hostName(host) })].filter(Boolean).join(' '))
                 return
               }
               void roster.refresh()
