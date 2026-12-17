@@ -35,7 +35,8 @@ export class ReplayCursors {
     const keys = [...new Set(sessions.filter((id) => id !== ''))].map((id) => ReplayCursors.key(dashboard, id))
     if (keys.length === 0) return
     const shared = keys.map((key) => this.cursors.get(key)).find((kept) => kept !== undefined) ?? { ...cursor }
-    Object.assign(shared, cursor)
+    // Within one epoch an event already read may have moved it past the snapshot: the newer place stays.
+    if (shared.epoch !== cursor.epoch || shared.sequence <= cursor.sequence) Object.assign(shared, cursor)
     for (const key of keys) {
       this.cursors.delete(key)
       this.cursors.set(key, shared)
