@@ -269,7 +269,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
   // The transcript is drawn by LiveTranscript, so a streaming reply runs that, not this window, once a frame (desktop#212).
   const running = useTranscriptValue(transcriptStore, state => state.running)
   // The ring's dot: the chat's provider's plan limits (hermes-conduit issue 3847).
-  const planLimits = usePlanLimits(profile, chat.provider, running, RING_FRESH_MS, connected)
+  const planLimits = usePlanLimits(profile, chat.provider, running, RING_FRESH_MS, connected, chatOpening)
   const plan = useTranscriptValue(transcriptStore, state => state.plan)
   // A reply in this window's chat sends the phone no push while a turn runs in it here (chatOnScreen.ts).
   // Docked in the main window, only while its pane is shown (dockedShown, below).

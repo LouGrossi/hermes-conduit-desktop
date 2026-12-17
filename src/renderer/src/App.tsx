@@ -763,7 +763,7 @@ function Shell({
   // Hermes Desktop's `awaitingResponse`: true from a send until the turn's first reply payload.
   const awaitingFirstReply = useTranscriptValue(transcriptStore, awaitingResponse)
   // The ring's dot: the chat's provider's plan limits, read again as a reply starts and ends (hermes-conduit issue 3847).
-  const planLimits = usePlanLimits(selected.profile, chat.provider, running, RING_FRESH_MS, connected)
+  const planLimits = usePlanLimits(selected.profile, chat.provider, running, RING_FRESH_MS, connected, chatOpening)
   const runningStatus = useTranscriptValue(transcriptStore, state => state.status)
   // The open reply's current step, for its bot's line in the Bots list.
   const liveDoingNow = useTranscriptValue(transcriptStore, state => (state.running ? liveDoing(state.items, state.status) : null))
