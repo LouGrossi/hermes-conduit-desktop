@@ -6074,21 +6074,6 @@
     "zh-Hans": "点按或拖入更多机器人来添加。",
     "zh-Hant": "按一下或拖入更多機器人來新增。"
   },
-  "Click to send. Right-click to edit it first.": {
-    "de": "Klicken zum Senden. Rechtsklick, um es vorher zu bearbeiten.",
-    "es": "Haz clic para enviar. Clic derecho para editarlo antes.",
-    "fr": "Cliquez pour envoyer. Clic droit pour le modifier d’abord.",
-    "id": "Klik untuk mengirim. Klik kanan untuk menyuntingnya dulu.",
-    "it": "Fai clic per inviare. Clic destro per modificarlo prima.",
-    "ja": "クリックで送信。右クリックで先に編集します。",
-    "ko": "클릭하면 보냅니다. 오른쪽 클릭하면 먼저 편집합니다.",
-    "pl": "Kliknij, aby wysłać. Kliknij prawym przyciskiem, aby najpierw edytować.",
-    "pt-BR": "Clique para enviar. Clique com o botão direito para editar antes.",
-    "ru": "Нажмите, чтобы отправить. Правый клик — чтобы сначала изменить.",
-    "tr": "Göndermek için tıklayın. Önce düzenlemek için sağ tıklayın.",
-    "zh-Hans": "点按即可发送。右键点按可先编辑。",
-    "zh-Hant": "按一下即可傳送。按右鍵可先編輯。"
-  },
   "Close": {
     "de": "Schließen",
     "es": "Cerrar",
@@ -72793,5 +72778,20 @@
     "tr": "{reason} (onaylar kapalı)",
     "zh-Hans": "{reason}（确认已关闭）",
     "zh-Hant": "{reason}（確認已關閉）"
+  },
+  "Click to send. Right-click or Alt-click to edit it first.": {
+    "de": "Klicken zum Senden. Rechtsklick oder Alt-Klick, um es vorher zu bearbeiten.",
+    "es": "Haz clic para enviar. Clic derecho o Alt+clic para editarlo antes.",
+    "fr": "Cliquez pour envoyer. Clic droit ou Alt-clic pour le modifier d’abord.",
+    "id": "Klik untuk mengirim. Klik kanan atau Alt-klik untuk menyuntingnya dulu.",
+    "it": "Fai clic per inviare. Clic destro o Alt-clic per modificarlo prima.",
+    "ja": "クリックで送信。右クリックまたは Alt+クリックで先に編集します。",
+    "ko": "클릭하면 보냅니다. 오른쪽 클릭이나 Alt-클릭하면 먼저 편집합니다.",
+    "pl": "Kliknij, aby wysłać. Kliknij prawym przyciskiem lub z Alt, aby najpierw edytować.",
+    "pt-BR": "Clique para enviar. Clique com o botão direito ou Alt-clique para editar antes.",
+    "ru": "Нажмите, чтобы отправить. Правый клик или Alt-клик — чтобы сначала изменить.",
+    "tr": "Göndermek için tıklayın. Önce düzenlemek için sağ tıklayın veya Alt ile tıklayın.",
+    "zh-Hans": "点按即可发送。右键点按或按住 Alt 点按可先编辑。",
+    "zh-Hant": "按一下即可傳送。按右鍵或按住 Alt 按一下可先編輯。"
   }
 }
