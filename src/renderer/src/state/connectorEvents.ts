@@ -61,6 +61,9 @@ export interface EventRules {
 
 /** A webhook route's deliveries, MCP event subscriptions' included. */
 export const WEBHOOK = 'webhook'
+/** Read as Save stores the source (trimmed, lowercased), so a platform typed
+ * under Other as "Webhook" shows the fields it will save. */
+export const isWebhookSource = (source: string): boolean => source.trim().toLowerCase() === WEBHOOK
 export const OFFERED_SOURCES = ['email', 'slack', 'telegram', 'discord', 'whatsapp', 'signal', 'sms', 'matrix', 'mattermost', 'teams', WEBHOOK]
 const OUTCOMES: Outcome[] = ['delivered', 'queued', 'held', 'blocked', 'duplicate', 'failed']
 
@@ -151,7 +154,7 @@ export const ruleFields = (rule: EventRule): Record<string, unknown> => ({
   content: rule.content,
   bot_chat_only: rule.botChatOnly,
   words: rule.words,
-  ...(rule.source === WEBHOOK ? { routes: rule.routes, events: rule.events } : { senders: rule.senders, chats: rule.chats })
+  ...(isWebhookSource(rule.source) ? { routes: rule.routes, events: rule.events } : { senders: rule.senders, chats: rule.chats })
 })
 
 /** Splits a typed list ("alice@acme.com, @example.com") into its items. */
