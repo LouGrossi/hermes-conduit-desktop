@@ -19,6 +19,7 @@ import { stateWord as shelfWord } from './Shelf'
 import { Shape, toolWord } from './Held'
 import { ago, DidLine } from './did'
 import { AgentFace, useLookOf } from './looks'
+import { WEBVIEW_POPUPS } from '../state/webviewPopups'
 
 const AUDIO = /^(mp3|wav|m4a|aac|ogg|flac)$/
 const PICTURE = /^(png|jpe?g|webp|gif)$/
@@ -843,7 +844,7 @@ function FilmChat({ v, agent }: { v: StudioView; agent: AgentView }) {
     el.addEventListener('did-fail-load', failed)
     return () => el.removeEventListener('did-fail-load', failed)
   }, [url, agent.name])
-  if (url) return <webview ref={view} className="film-chat" src={url} />
+  if (url) return <webview ref={view} className="film-chat" {...WEBVIEW_POPUPS} src={url} />
   return (
     <div className="film-chat waiting">
       {error ? (

@@ -3,6 +3,7 @@ import { dockedChatUrl } from '@shared/chatWindows'
 import { IPC, type ChatWindowRequest } from '@shared/ipc'
 import { dockedChatGone } from '../state/keptHosts'
 import { coverPoints, drawnBox, OVER_PAGE, reachesOver } from '../state/sharedBrowser'
+import { WEBVIEW_POPUPS } from '../state/webviewPopups'
 
 /** Another combined dashboard's chat, opened in the main window's chat pane. */
 export type DockedChat = ChatWindowRequest & { host: string }
@@ -98,7 +99,7 @@ export function DockedChatPane({
   useFrameAt(frame)
   return (
     <main className="docked-chat" aria-label={chat.title}>
-      <webview ref={frame as React.Ref<HTMLElement>} className="docked-chat-frame" src={dockedChatUrl(window.location.href, chat)} />
+      <webview ref={frame as React.Ref<HTMLElement>} className="docked-chat-frame" {...WEBVIEW_POPUPS} src={dockedChatUrl(window.location.href, chat)} />
     </main>
   )
 }

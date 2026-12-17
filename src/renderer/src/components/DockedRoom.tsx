@@ -15,6 +15,7 @@ import { useRoomCopies } from '../state/useRoomCopies'
 import { useRoomLooks } from '../state/useRoomLooks'
 import { GlowContext, useGlowColors } from './GlowColors'
 import { RoomView } from './RoomView'
+import { WEBVIEW_POPUPS } from '../state/webviewPopups'
 
 /**
  * Another combined dashboard's group chat, in a frame in the main window's
@@ -152,5 +153,5 @@ export function DockedRoomFrame({ room, onClosed }: { room: DockedRoomRequest; o
     el.addEventListener('ipc-message', heard)
     return () => el.removeEventListener('ipc-message', heard)
   }, [onClosed])
-  return <webview ref={frame} className="docked-chat-frame" src={dockedRoomUrl(window.location.href, room)} />
+  return <webview ref={frame} className="docked-chat-frame" {...WEBVIEW_POPUPS} src={dockedRoomUrl(window.location.href, room)} />
 }
