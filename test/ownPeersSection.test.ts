@@ -70,3 +70,32 @@ describe('Your other Hermes', () => {
     act(() => root.unmount())
   })
 })
+
+describe('Your other Hermes after a lost save', () => {
+  it('holds the switches until the re-read lands', async () => {
+    let reads = 0
+    let release: (() => void) | null = null
+    calls.handler = async method => {
+      if (method === 'GET') {
+        reads++
+        if (reads === 1) return peers('peer-b')
+        return new Promise(resolve => (release = () => resolve(peers('peer-b', true))))
+      }
+      throw new Error('lost')
+    }
+    const host = document.createElement('div')
+    const root = createRoot(host)
+    await act(async () => root.render(createElement(OwnPeersSection, { host: 'b' })))
+    await act(settle)
+    const toggle = () => host.querySelector('input[role="switch"]') as HTMLInputElement
+    await act(async () => toggle().click())
+    await act(settle)
+    expect(reads).toBe(2)
+    expect(toggle().disabled).toBe(true)
+    await act(async () => release?.())
+    await act(settle)
+    expect(toggle().disabled).toBe(false)
+    expect(toggle().checked).toBe(true)
+    act(() => root.unmount())
+  })
+})
