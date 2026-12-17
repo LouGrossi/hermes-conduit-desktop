@@ -48,22 +48,29 @@ export function BotEvents({ bot, botName, host }: { bot: string; botName: string
   const [editing, setEditing] = useState<EventRule | null>(null)
   // Another bot opened in the editor: an older read is dropped.
   const generation = useRef(0)
+  const loaded = useRef(false)
 
   const load = async () => {
     const mine = ++generation.current
     setLoadError(false)
     try {
       const read = await readEventRules(http, bot)
-      if (generation.current === mine) setRules(read)
+      if (generation.current === mine) {
+        loaded.current = true
+        setRules(read)
+      }
     } catch (e) {
       if (generation.current !== mine) return
-      if ((e as { code?: unknown }).code === 404) setMissing(true)
+      // A 404 on the first read hides the section (no route on this plugin); a later one is a failed read, so
+      // an open rule editor isn't thrown away.
+      if ((e as { code?: unknown }).code === 404 && !loaded.current) setMissing(true)
       else setLoadError(true)
     }
   }
 
   useEffect(() => {
     setRules(null)
+    loaded.current = false
     setMissing(false)
     setEditing(null)
     void load()
@@ -86,6 +93,7 @@ export function BotEvents({ bot, botName, host }: { bot: string; botName: string
         )
       ) : (
         <>
+          {loadError ? <p className="error-text">{t('Couldn’t load the event rules.')}</p> : null}
           {!rules.supported ? <p className="pset-warn">{t('This Hermes can’t bring events to a Bot Chat yet. Update Hermes to use these rules.')}</p> : null}
           <p className="meta">
             {t('Bring messages that reach {bot} on email, Slack or another platform it’s connected to into its Bot Chat. They’re shown as outside content, never as your words.', {
