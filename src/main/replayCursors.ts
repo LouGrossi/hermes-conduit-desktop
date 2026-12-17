@@ -47,6 +47,13 @@ export class ReplayCursors {
     }
   }
 
+  /** A refusal Hermes answered: the chat's cursor goes, under every id it shares, so later resumes go plain. */
+  forget(dashboard: string, session: string): void {
+    const kept = this.cursors.get(ReplayCursors.key(dashboard, session))
+    if (!kept) return
+    for (const [key, cursor] of [...this.cursors]) if (cursor === kept) this.cursors.delete(key)
+  }
+
   /** An event moves a kept cursor forward, never back; an event alone names no epoch. */
   advance(dashboard: string, session: string, sequence: number): void {
     const cursor = this.cursors.get(ReplayCursors.key(dashboard, session))

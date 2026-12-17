@@ -31,5 +31,8 @@ describe('replay cursors', () => {
     expect(cursors.cursor('d', 'stored')?.sequence).toBe(9)
     cursors.note('d', ['runtime'], { epoch: 'g', sequence: 1 })
     expect(cursors.cursor('d', 'stored')).toEqual({ epoch: 'g', sequence: 1 })
+    cursors.forget('d', 'asked')
+    expect(cursors.cursor('d', 'runtime')).toBeUndefined()
+    expect(cursors.cursor('d', 'stored')).toBeUndefined()
   })
 })
