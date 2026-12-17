@@ -1277,6 +1277,8 @@ export function Composer({
     else {
       setText('')
       sendSuggestion!(item.text)
+      // A row picked with the mouse leaves focus in the field, so Alt+1 sends from the next list too.
+      requestAnimationFrame(() => area.current?.focus())
     }
   }
   return (
@@ -1881,7 +1883,7 @@ function SuggestionTray({ items, onPick }: { items: SuggestionItem[] | null; onP
             <button
               key={`${item.kind}:${item.text}`}
               className={`suggestion${item.kind === 'next' ? ' continuation' : ''}`}
-              title={item.kind === 'next' ? t('Add to your message') : t('Click to send. Right-click to edit it first.')}
+              title={item.kind === 'next' ? t('Add to your message') : t('Click to send. Right-click or Alt-click to edit it first.')}
               tabIndex={open ? undefined : -1}
               onClick={e => onPick(item, item.kind === 'reply' && e.altKey)}
               onContextMenu={e => {

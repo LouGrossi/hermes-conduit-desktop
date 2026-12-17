@@ -228,6 +228,37 @@ describe('Up recalls the messages sent from the box', () => {
     expect(onSuggestion).toHaveBeenCalledWith('Not yet')
   })
 
+  it('puts a reply in the draft on a right-click or an Alt-click instead of sending it', async () => {
+    const onSuggestion = vi.fn()
+    const area = await draw({ onSuggestion, replies: ['Yes, go ahead'] })
+    await new Promise(resolve => setTimeout(resolve, 400))
+    const row = () => document.querySelector<HTMLButtonElement>('.suggestion-tray.open .suggestion')!
+    act(() => void row().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })))
+    await settle()
+    expect(area.value).toBe('Yes, go ahead')
+    // An empty box shows the list again, which waits its 0.4 s again.
+    await type(area, '')
+    await settle()
+    await new Promise(resolve => setTimeout(resolve, 400))
+    act(() => void row().dispatchEvent(new MouseEvent('click', { altKey: true, bubbles: true, cancelable: true })))
+    await settle()
+    expect(area.value).toBe('Yes, go ahead')
+    expect(onSuggestion).not.toHaveBeenCalled()
+  })
+
+  it('gives the field its focus back after a row is clicked, so Alt and a number sends from the next list', async () => {
+    const onSuggestion = vi.fn()
+    const area = await draw({ onSuggestion, replies: ['Yes, go ahead'] })
+    await new Promise(resolve => setTimeout(resolve, 400))
+    const row = document.querySelector<HTMLButtonElement>('.suggestion-tray.open .suggestion')!
+    row.focus()
+    act(() => row.click())
+    await settle()
+    act(() => frames.splice(0).forEach(run => run()))
+    expect(onSuggestion).toHaveBeenCalledWith('Yes, go ahead')
+    expect(document.activeElement).toBe(area)
+  })
+
   it("recalls a voice message's transcript, not its wrapper", async () => {
     recordingNow = true
     const area = await draw({ canAttach: true, voice: {} })
