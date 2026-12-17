@@ -3,8 +3,9 @@ import { dashboardProfilePath } from './dashboardProfile'
 
 /**
  * Connector events in a Bot Chat, after the phone's ConnectorEvents.swift (hermes-conduit docs/FEATURE_MAP.md
- * "Connector events in a Bot Chat", notifier #1626): a bot's rules that bring an email, a Slack message or a
- * message on any other platform its gateway serves into its Bot Chat, as a notice or a turn. The plugin keeps
+ * "Connector events in a Bot Chat", notifier #1626): a bot's rules that bring an email, a Slack message, a
+ * message on any other platform its gateway serves, or a webhook route's delivery (an MCP event's too) into its
+ * Bot Chat, as a notice or a turn. The plugin keeps
  * them in the bot's profile (notifier event_routes.py); Edit Bot > Events reads and changes them.
  */
 export const EVENT_ROUTES = '/api/plugins/conduit_push/event-routes'
@@ -24,6 +25,19 @@ export interface EventRule {
   senders: string[]
   chats: string[]
   words: string[]
+  /** A webhook rule's filters: the routes it comes through (an MCP event subscription is one) and the event types, or type.action. */
+  routes: string[]
+  events: string[]
+}
+
+/** A webhook route the bot's deliveries come through, as the plugin lists it (webhook_routes.describe). */
+export interface WebhookRoute {
+  name: string
+  mcp: boolean
+  server: string
+  event: string
+  description: string
+  events: string[]
 }
 
 export interface EventLogEntry {
@@ -41,9 +55,13 @@ export interface EventRules {
   rules: EventRule[]
   log: EventLogEntry[]
   sources: string[]
+  /** The webhook routes and MCP event subscriptions a webhook rule can name. */
+  webhookRoutes: WebhookRoute[]
 }
 
-export const OFFERED_SOURCES = ['email', 'slack', 'telegram', 'discord', 'whatsapp', 'signal', 'sms', 'matrix', 'mattermost', 'teams']
+/** A webhook route's deliveries, MCP event subscriptions' included. */
+export const WEBHOOK = 'webhook'
+export const OFFERED_SOURCES = ['email', 'slack', 'telegram', 'discord', 'whatsapp', 'signal', 'sms', 'matrix', 'mattermost', 'teams', WEBHOOK]
 const OUTCOMES: Outcome[] = ['delivered', 'queued', 'held', 'blocked', 'duplicate', 'failed']
 
 /** A new rule as the plugin makes one: a notice, the headline and the first 500 characters, the message's own chat still answering (Eric, 2026-12-17). */
@@ -57,7 +75,9 @@ export const newRule = (source: string): EventRule => ({
   botChatOnly: false,
   senders: [],
   chats: [],
-  words: []
+  words: [],
+  routes: [],
+  events: []
 })
 
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [])
@@ -76,9 +96,27 @@ export function parseRule(json: unknown): EventRule | null {
     botChatOnly: o.bot_chat_only === true,
     senders: strings(o.senders),
     chats: strings(o.chats),
-    words: strings(o.words)
+    words: strings(o.words),
+    routes: strings(o.routes),
+    events: strings(o.events)
   }
 }
+
+export function parseWebhookRoute(json: unknown): WebhookRoute | null {
+  if (!json || typeof json !== 'object') return null
+  const o = json as Record<string, unknown>
+  if (typeof o.name !== 'string' || !o.name) return null
+  const text = (v: unknown) => (typeof v === 'string' ? v : '')
+  const server = text(o.server)
+  const event = text(o.event)
+  return { name: o.name, mcp: o.kind === 'mcp' && !!server && !!event, server, event, description: text(o.description), events: strings(o.events) }
+}
+
+/** "linear", or an MCP subscription as "tracker: ticket.created". */
+export const routeTitle = (route: WebhookRoute): string => (route.mcp ? `${route.server}: ${route.event}` : route.name)
+
+export const routeSubtitle = (route: WebhookRoute): string =>
+  route.mcp ? t('MCP event') : route.description || route.events.join(', ')
 
 /** What `GET /event-routes` answers, or null for anything else. */
 export function parseEventRules(json: unknown): EventRules | null {
@@ -96,11 +134,15 @@ export function parseEventRules(json: unknown): EventRules | null {
     supported: o.supported === true,
     rules: o.rules.map(parseRule).filter((r): r is EventRule => r !== null),
     log,
-    sources: sources.length ? sources : OFFERED_SOURCES
+    sources: sources.length ? sources : OFFERED_SOURCES,
+    webhookRoutes: (Array.isArray(o.webhook_routes) ? o.webhook_routes : []).map(parseWebhookRoute).filter((r): r is WebhookRoute => r !== null)
   }
 }
 
-/** The plugin's field names, for a save: every field the editor shows. */
+/**
+ * The plugin's field names, for a save: every field the editor shows. A webhook rule's own filters go only with a
+ * webhook rule, so a plugin from before them (which refuses a field it doesn't know) still saves every other rule.
+ */
 export const ruleFields = (rule: EventRule): Record<string, unknown> => ({
   name: rule.name,
   source: rule.source,
@@ -108,9 +150,8 @@ export const ruleFields = (rule: EventRule): Record<string, unknown> => ({
   delivery: rule.delivery,
   content: rule.content,
   bot_chat_only: rule.botChatOnly,
-  senders: rule.senders,
-  chats: rule.chats,
-  words: rule.words
+  words: rule.words,
+  ...(rule.source === WEBHOOK ? { routes: rule.routes, events: rule.events } : { senders: rule.senders, chats: rule.chats })
 })
 
 /** Splits a typed list ("alice@acme.com, @example.com") into its items. */
@@ -135,7 +176,8 @@ const NAMES: Record<string, string> = {
   bluebubbles: 'iMessage',
   google_chat: 'Google Chat',
   irc: 'IRC',
-  line: 'LINE'
+  line: 'LINE',
+  webhook: 'Webhook'
 }
 
 /** A platform as people know it, as the plugin names it (event_routes.SOURCE_NAMES). */
@@ -172,7 +214,11 @@ export interface ConnectorEvent {
   woke: boolean
   from: string
   place: string
+  /** A webhook's event type and action ("Issue.create"). */
+  eventType: string
   headline: string
+  /** A webhook's link (its issue or pull request), http or https only. */
+  link: string
   words: string
 }
 
@@ -185,7 +231,7 @@ export function connectorEvent(raw: string): ConnectorEvent | null {
   const lines = raw.replace(/\r\n/g, '\n').split('\n')
   const head = HEADER.exec(lines[0]!)
   if (!head) return null
-  const event: ConnectorEvent = { rule: head[1]!, source: head[2]!, woke: head[3]!.startsWith('not from'), from: '', place: '', headline: '', words: '' }
+  const event: ConnectorEvent = { rule: head[1]!, source: head[2]!, woke: head[3]!.startsWith('not from'), from: '', place: '', eventType: '', headline: '', link: '', words: '' }
   let i = 1
   for (; i < lines.length && lines[i] !== ''; i++) {
     const line = lines[i]!
@@ -193,6 +239,8 @@ export function connectorEvent(raw: string): ConnectorEvent | null {
     else if (line.startsWith('In: ')) event.place = line.slice(4)
     else if (line.startsWith('Subject: ')) event.headline = line.slice(9)
     else if (line.startsWith('Headline: ')) event.headline = line.slice(10)
+    else if (line.startsWith('Event: ')) event.eventType = line.slice(7)
+    else if (line.startsWith('Link: ')) event.link = webLink(line.slice(6)) ?? ''
   }
   // The fenced words: from the line after the opening `~~~text` to its closing fence.
   const open = lines.findIndex((line, at) => at >= i && line.startsWith('~~~') && line.endsWith('text'))
@@ -204,5 +252,15 @@ export function connectorEvent(raw: string): ConnectorEvent | null {
   return event
 }
 
-/** Who sent it and where, on one line. */
-export const eventByline = (event: ConnectorEvent): string => [event.from, event.place].filter(Boolean).join(' · ')
+/** Who sent it and where (or which event), on one line. */
+export const eventByline = (event: ConnectorEvent): string => [event.from, event.place, event.eventType].filter(Boolean).join(' · ')
+
+/** The link the plugin wrote, only as a web page: outside content never opens an app or a file. */
+export function webLink(text: string): string | null {
+  try {
+    const url = new URL(text.trim())
+    return (url.protocol === 'https:' || url.protocol === 'http:') && url.hostname ? url.href : null
+  } catch {
+    return null
+  }
+}
