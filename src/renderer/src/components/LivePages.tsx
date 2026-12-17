@@ -301,7 +301,7 @@ export function LivePageFull({
   const [presentFailed, setPresentFailed] = useState(false)
   const present = useCallback(async (html: string) => {
     // The version shown, frozen as Present slides is pressed, without the page's storage (the phone's rule).
-    const prelude = presentationPrelude({ previous: t('Previous slide'), next: t('Next slide'), count: t('Slide') })
+    const prelude = presentationPrelude({ previous: t('Previous slide'), next: t('Next slide'), count: t('Slide'), navigation: t('Slide navigation') })
     setPresentFailed(false)
     try {
       const address = await window.conduit.pageUrl(html + prelude, false)
