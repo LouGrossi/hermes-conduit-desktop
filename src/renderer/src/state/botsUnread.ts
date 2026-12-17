@@ -101,6 +101,20 @@ export function markBotSeen(host: string, profile: string, at: number): void {
   window.dispatchEvent(new Event(BOTS_SEEN_EVENT))
 }
 
+/**
+ * While a Bot Chat shows (`host` and `profile` given), it's read up to now: when it comes up, as `activity` moves (its
+ * replies landing, a turn ending) and when it goes. The roster's activity time comes from a debounced read that can
+ * land after it's left, so the mark doesn't wait on it (DeepSeek, desktop#2005).
+ */
+export function useSeesBotChat(host: string | undefined, profile: string | undefined, activity: readonly unknown[]): void {
+  useEffect(() => {
+    if (!host || !profile) return
+    const see = () => markBotSeen(host, profile, Date.now())
+    see()
+    return see
+  }, [host, profile, ...activity])
+}
+
 /** Two copies as one: each bot and room at the later of the two, so no window's mark is lost. */
 export function mergeBotsSeen(a: BotsSeen, b: BotsSeen): BotsSeen {
   const later = (x: Record<string, number>, y: Record<string, number>) => {

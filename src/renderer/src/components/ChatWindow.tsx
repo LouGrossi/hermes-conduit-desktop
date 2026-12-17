@@ -88,7 +88,7 @@ import { screenKey } from '@shared/screenWindows'
 import { useTurnSurfaceHost } from '../state/useTurnSurfaceHost'
 import { useChatFolder } from './ChatFolder'
 import { useQuoteDesk } from '../state/quoteDesk'
-import { markBotSeen } from '../state/botsUnread'
+import { useSeesBotChat } from '../state/botsUnread'
 
 const pageWatched = () => window.conduit.pageWatched()
 const muteHttp = (method: 'GET' | 'PUT', path: string, body?: unknown) => gateway.http(method, path, body)
@@ -355,12 +355,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
   // Docked too, while it shows: the lists' activity times come from polls that can land after it's left.
   const shownItems = useTranscriptValue(transcriptStore, state => state.items.length)
   const seesBotChat = botChat && !!host && (!docked || dockedShown)
-  useEffect(() => {
-    if (!seesBotChat) return
-    const see = () => markBotSeen(host, profile ?? 'default', Date.now())
-    see()
-    return see
-  }, [seesBotChat, host, profile, shownItems, running])
+  useSeesBotChat(seesBotChat ? host : undefined, seesBotChat ? (profile ?? 'default') : undefined, [shownItems, running])
 
   // The chat's id on its dashboard: a new chat's once Hermes has stored it.
   const chatId = request.fresh ? (chat.storedId ?? null) : (chat.storedId ?? request.id)

@@ -300,7 +300,7 @@ import { CHAT_MOVED_KEY } from './state/projects'
 import { useAnsweringBots, useLiveStatus } from './state/liveStatus'
 import { loadPins, newPin, pinsOfChat, savePins, withoutChat, type PinnedReply } from './state/pinnedReplies'
 import { PinnedRepliesSheet, type PinControls } from './components/PinnedReplies'
-import { botSeenKey, botUnread as isBotUnread, roomUnread as isRoomUnread, seeBot, seeRoom, seedRooms, useBotsSeen } from './state/botsUnread'
+import { botSeenKey, botUnread as isBotUnread, roomUnread as isRoomUnread, seeBot, seeRoom, seedRooms, useBotsSeen, useSeesBotChat } from './state/botsUnread'
 import { loadMarks, saveMarksSoon, toggleStar, isStarred, isUnread as isRowUnread, showsUnread, projectChatUnread as projectChatUnreadIn, type ChatMarks } from './state/chatMarks'
 import { BADGE_MODE_EVENT, badgeCount, badgeImage, badgeWaitingIds, loadBadgeMode, type BadgeMode } from './state/appBadge'
 import { LIST_HIDING_EVENT, LIST_HIDING_KEYS, unreadListedIds, wantsProjectTree } from './state/listedChats'
@@ -2916,6 +2916,10 @@ function Shell({
   useEffect(() => {
     if (openBotChatSeen) updateBotsSeen(current => seeBot(current, seenHost, openBotChatSeen.name, openBotChatSeen.lastActive))
   }, [openBotChatSeen?.name, openBotChatSeen?.lastActive, seenHost, updateBotsSeen])
+  // Read up to now as its replies land and when it's left, as a chat window's is: the roster's activity time comes
+  // from a debounced read that can land after a switch away.
+  const openBotChatItems = useTranscriptValue(transcriptStore, state => state.items.length)
+  useSeesBotChat(openBotChatSeen && seenHost ? seenHost : undefined, openBotChatSeen?.name, [openBotChatItems, running])
   useEffect(() => {
     if (dockedBotSeen) updateBotsSeen(current => seeBot(current, dockedBotSeen.host, dockedBotSeen.bot.name, dockedBotSeen.bot.lastActive))
   }, [dockedBotSeen?.host, dockedBotSeen?.bot.name, dockedBotSeen?.bot.lastActive, updateBotsSeen])

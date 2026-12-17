@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it } from 'vitest'
-import { botUnread, loadBotsSeen, markBotSeen, mergeBotsSeen, roomUnread, saveBotsSeen, seeBot, seedRooms, seeRoom, type BotsSeen } from '../src/renderer/src/state/botsUnread'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { renderHook } from './hookHarness'
+import { botUnread, loadBotsSeen, markBotSeen, mergeBotsSeen, roomUnread, saveBotsSeen, seeBot, seedRooms, seeRoom, useSeesBotChat, type BotsSeen } from '../src/renderer/src/state/botsUnread'
 
 const seen = (): BotsSeen => ({ baseline: 1000, bots: {}, rooms: {} })
 const host = 'https://home.example'
@@ -66,5 +67,30 @@ describe("the bots list's unread dots (hermes-conduit issue 4349)", () => {
     window.removeEventListener('conduit:bots-seen', listen)
     expect(told).toBe(1)
     expect(botUnread(loadBotsSeen(), host, { name: 'Atlas', botChatId: 'c1', lastActive: 3000 })).toBe(false)
+  })
+  it('marks a Bot Chat read while it shows, as its activity moves and when it goes, and not while hidden', () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(5000)
+      const marked = () => loadBotsSeen().bots[`${host}\tatlas`]
+      const hook = renderHook((p: { shown: boolean; items: number }) => useSeesBotChat(p.shown ? host : undefined, p.shown ? 'Atlas' : undefined, [p.items]), { shown: false, items: 1 })
+      expect(marked()).toBeUndefined()
+      hook.rerender({ shown: true, items: 1 })
+      expect(marked()).toBe(5000)
+      vi.setSystemTime(6000)
+      hook.rerender({ shown: true, items: 2 })
+      expect(marked()).toBe(6000)
+      // Hidden: the mark is taken as it goes, and nothing after.
+      vi.setSystemTime(7000)
+      hook.rerender({ shown: false, items: 2 })
+      expect(marked()).toBe(7000)
+      vi.setSystemTime(8000)
+      hook.rerender({ shown: false, items: 3 })
+      expect(marked()).toBe(7000)
+      hook.unmount()
+      expect(marked()).toBe(7000)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
