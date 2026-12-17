@@ -300,7 +300,7 @@ import { CHAT_MOVED_KEY } from './state/projects'
 import { useAnsweringBots, useLiveStatus } from './state/liveStatus'
 import { loadPins, newPin, pinsOfChat, savePins, withoutChat, type PinnedReply } from './state/pinnedReplies'
 import { PinnedRepliesSheet, type PinControls } from './components/PinnedReplies'
-import { botUnread as isBotUnread, roomUnread as isRoomUnread, seeBot, seeRoom, seedRooms, useBotsSeen } from './state/botsUnread'
+import { botSeenKey, botUnread as isBotUnread, roomUnread as isRoomUnread, seeBot, seeRoom, seedRooms, useBotsSeen } from './state/botsUnread'
 import { loadMarks, saveMarksSoon, toggleStar, isStarred, isUnread as isRowUnread, showsUnread, projectChatUnread as projectChatUnreadIn, type ChatMarks } from './state/chatMarks'
 import { BADGE_MODE_EVENT, badgeCount, badgeImage, badgeWaitingIds, loadBadgeMode, type BadgeMode } from './state/appBadge'
 import { LIST_HIDING_EVENT, LIST_HIDING_KEYS, unreadListedIds, wantsProjectTree } from './state/listedChats'
@@ -2920,17 +2920,22 @@ function Shell({
     if (dockedBotSeen) updateBotsSeen(current => seeBot(current, dockedBotSeen.host, dockedBotSeen.bot.name, dockedBotSeen.bot.lastActive))
   }, [dockedBotSeen?.host, dockedBotSeen?.bot.name, dockedBotSeen?.bot.lastActive, updateBotsSeen])
   // A Bot Chat in a window of its own is open too: read as its activity moves, and no dot meanwhile.
-  const windowedBots = useMemo(
-    () => (roster.bots ?? []).filter(bot => !!bot.botChatId && chatWindowIds.includes(bot.botChatId)),
-    [roster.bots, chatWindowIds]
-  )
-  const windowedSeenKey = windowedBots.map(bot => `${bot.name}\t${bot.lastActive ?? 0}`).join('\n')
+  // Another dashboard's too, by its host. Matched by key, as the list's tiles are copies of the roster's bots.
+  const windowedBots = useMemo(() => {
+    const windowed = (bot: Bot) => !!bot.botChatId && chatWindowIds.includes(bot.botChatId)
+    return [
+      ...(roster.bots ?? []).filter(windowed).map(bot => ({ host: seenHost, bot })),
+      ...otherBots.filter(other => windowed(other.bot)).map(other => ({ host: other.host, bot: other.bot }))
+    ]
+  }, [roster.bots, otherBots, chatWindowIds, seenHost])
+  const windowedKeys = useMemo(() => new Set(windowedBots.map(w => botSeenKey(w.host, w.bot.name))), [windowedBots])
+  const windowedSeenKey = windowedBots.map(w => `${w.host}\t${w.bot.name}\t${w.bot.lastActive ?? 0}`).join('\n')
   useEffect(() => {
     if (windowedBots.length)
-      updateBotsSeen(current => windowedBots.reduce((seen, bot) => seeBot(seen, seenHost, bot.name, bot.lastActive), current))
+      updateBotsSeen(current => windowedBots.reduce((seen, w) => seeBot(seen, w.host, w.bot.name, w.bot.lastActive), current))
     // windowedSeenKey: only when a windowed Bot Chat's activity moves.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [windowedSeenKey, seenHost, updateBotsSeen])
+  }, [windowedSeenKey, updateBotsSeen])
   useEffect(() => {
     if (seenHost && groupRooms.rooms) updateBotsSeen(current => seedRooms(current, seenHost, groupRooms.rooms ?? []))
   }, [groupRooms.rooms, seenHost, updateBotsSeen])
@@ -2947,24 +2952,27 @@ function Shell({
     [openRoomSeenId, seenHost, updateBotsSeen]
   )
   const botFaceUnread = useCallback(
-    (tile: MixedTile) => isBotUnread(botsSeen, tile.own ? seenHost : tile.host, tile.bot, tile.own && windowedBots.includes(tile.bot)),
-    [botsSeen, seenHost, windowedBots]
+    (tile: MixedTile) => {
+      const host = tile.own ? seenHost : tile.host
+      return isBotUnread(botsSeen, host, tile.bot, windowedKeys.has(botSeenKey(host, tile.bot.name)))
+    },
+    [botsSeen, seenHost, windowedKeys]
   )
   const roomFaceUnread = useCallback((room: Room, host?: string) => isRoomUnread(botsSeen, host ?? seenHost, room), [botsSeen, seenHost])
   /** What wears a dot in the bots list, for the app icon's number: each Bot Chat by its id, so one that also waits counts once. */
   const botsUnreadIds = useMemo(() => {
     const ids: string[] = []
     for (const bot of roster.bots ?? []) {
-      if (bot !== openBotChatSeen && !windowedBots.includes(bot) && isBotUnread(botsSeen, seenHost, bot)) ids.push(bot.botChatId ?? `bot:${seenHost}\t${bot.name}`)
+      if (bot !== openBotChatSeen && !windowedKeys.has(botSeenKey(seenHost, bot.name)) && isBotUnread(botsSeen, seenHost, bot)) ids.push(bot.botChatId ?? `bot:${seenHost}\t${bot.name}`)
     }
     for (const other of otherBots) {
-      if (other !== dockedBotSeen && isBotUnread(botsSeen, other.host, other.bot)) ids.push(other.bot.botChatId ?? `bot:${other.host}\t${other.bot.name}`)
+      if (other !== dockedBotSeen && !windowedKeys.has(botSeenKey(other.host, other.bot.name)) && isBotUnread(botsSeen, other.host, other.bot)) ids.push(other.bot.botChatId ?? `bot:${other.host}\t${other.bot.name}`)
     }
     for (const room of groupRooms.rooms ?? []) {
       if (room.roomId !== openRoomSeen?.roomId && isRoomUnread(botsSeen, seenHost, room)) ids.push(`room:${room.roomId}`)
     }
     return ids
-  }, [roster.bots, otherBots, groupRooms.rooms, botsSeen, seenHost, openBotChatSeen, dockedBotSeen, openRoomSeen?.roomId, windowedBots])
+  }, [roster.bots, otherBots, groupRooms.rooms, botsSeen, seenHost, openBotChatSeen, dockedBotSeen, openRoomSeen?.roomId, windowedKeys])
   const shownCopy = openCopy ? roomCopies.copies.find(c => c.id === openCopy) : undefined
   const shownCopyRoom = useMemo(() => (shownCopy ? copyRoom(shownCopy) : null), [shownCopy])
   const shownCopyApprovals = useMemo(
