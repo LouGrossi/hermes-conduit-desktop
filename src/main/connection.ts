@@ -881,7 +881,7 @@ export class Connection {
     const epoch = row.replay_epoch
     const sequence = row.last_sequence
     if (typeof epoch !== 'string' || !epoch || typeof sequence !== 'number' || !Number.isInteger(sequence) || sequence < 0) return
-    for (const id of new Set(ids)) this.cursors.note(this.saved?.url ?? '', id, { epoch, sequence })
+    this.cursors.note(this.saved?.url ?? '', ids, { epoch, sequence })
   }
 
   /**

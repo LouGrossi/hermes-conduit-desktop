@@ -26,12 +26,20 @@ export class ReplayCursors {
     return this.cursors.get(ReplayCursors.key(dashboard, session))
   }
 
-  /** A resume's cursor replaces what was kept: it is the server's own word. */
-  note(dashboard: string, session: string, cursor: ReplayCursor): void {
-    const key = ReplayCursors.key(dashboard, session)
-    const fresh = !this.cursors.has(key)
-    this.cursors.set(key, { ...cursor })
-    if (!fresh) return
+  /**
+   * A resume's cursor replaces what was kept: it is the server's own word, for every id it answered for (the id asked
+   * for, the runtime id its events carry, the stored id a later return resumes by). They share one cursor, so an event
+   * under one moves it for all.
+   */
+  note(dashboard: string, sessions: readonly string[], cursor: ReplayCursor): void {
+    const keys = [...new Set(sessions.filter((id) => id !== ''))].map((id) => ReplayCursors.key(dashboard, id))
+    if (keys.length === 0) return
+    const shared = keys.map((key) => this.cursors.get(key)).find((kept) => kept !== undefined) ?? { ...cursor }
+    Object.assign(shared, cursor)
+    for (const key of keys) {
+      this.cursors.delete(key)
+      this.cursors.set(key, shared)
+    }
     for (const oldest of this.cursors.keys()) {
       if (this.cursors.size <= REPLAY_CURSOR_CAPACITY) break
       this.cursors.delete(oldest)
