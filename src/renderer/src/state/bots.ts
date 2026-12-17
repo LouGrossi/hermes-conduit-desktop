@@ -36,6 +36,8 @@ export interface Bot {
   metaRevision?: number
   /** Its category: Hermes Desktop's section (`sectionId`, `sectionName`), see botCategories.ts. */
   category?: BotCategory
+  /** The names it had before a rename (`previous_names`): a room keeps the one it joined with. */
+  previousNames?: string[]
 }
 
 function str(value: unknown): string | undefined {
@@ -108,6 +110,7 @@ export function rosterFromProfiles(body: unknown): Roster {
       lastActive: toMillis(source?.last_active) ?? toMillis(last?.last_active),
       meta,
       category: categoryOf(meta),
+      previousNames: Array.isArray(row.previous_names) ? row.previous_names.map(str).filter((n): n is string => !!n) : undefined,
       metaRevision: typeof revision === 'number' && Number.isInteger(revision) ? revision : undefined
     })
   }

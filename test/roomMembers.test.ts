@@ -45,6 +45,11 @@ describe("a group chat's members (hermes-conduit#4704)", () => {
     expect(botsToAdd(room, bots, null).map(b => b.name)).toEqual(['sloane', 'ghost'])
   })
 
+  it('doesn’t offer a bot renamed since it joined (hermes-conduit#4793)', () => {
+    const renamed = { name: 'scout', title: 'Scout', previousNames: ['ada'] }
+    expect(botsToAdd(room, [renamed, bot('sloane', 'Sloane')], null).map(b => b.name)).toEqual(['sloane'])
+  })
+
   it('says who joined and who left, and a member who left keeps its name', () => {
     const change = membersChange(changed([ada, { ...ada, member_id: 'sloane', profile: 'sloane', handle: 'sloane', display_name: 'Sloane' }], [ada, linus]))
     expect(change?.joined.map(m => m.memberId)).toEqual(['sloane'])
