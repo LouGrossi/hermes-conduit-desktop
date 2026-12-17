@@ -623,12 +623,13 @@ export class SharedBrowser {
         if (tab.handsRecoveryUsed) return false
         if (contents.isDestroyed() || tab.view?.webContents !== contents || tab.document !== document || (tab.loads ?? 0) !== loadsAtOpen) return false
         if (typeof contents.reloadIgnoringCache !== 'function') return false
-        tab.handsRecoveryUsed = true
         try {
           contents.reloadIgnoringCache()
         } catch {
           return false
         }
+        // Spent only by a reload that was asked for.
+        tab.handsRecoveryUsed = true
         return true
       },
       reload: () => this.hardReload(tab, contents),

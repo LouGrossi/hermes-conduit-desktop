@@ -648,7 +648,11 @@ function preamble(who: string): string {
       frame = requestAnimationFrame(function () {
         if (done) { return; }
         frameSeen = true;
+        // The frame came: what's left is the scroll's own settling, given the
+        // same time from here as before the frame deadline existed.
+        clearTimeout(timer);
         if (!sc || (sc.scrollLeft === x0 && sc.scrollTop === y0)) { return finish(); }
+        timer = setTimeout(finish, ${FRAME_WAIT_MS});
         document.addEventListener('scrollend', finish, true);
       });
     });
@@ -1412,7 +1416,8 @@ export async function reloaded(
     return !!reload && !reload.failed() && reload.document() === target && now.document === target && now.ready && !now.loading
   }
   const settledDocument = async (): Promise<number | undefined> => {
-    const until = Date.now() + 2_000
+    // As long as a landing waits for the same page: a heavy page commits late.
+    const until = Date.now() + LOAD_WAIT_MS
     for (;;) {
       const now = current()
       if (signal?.aborted || !reload || reload.failed()) return undefined
