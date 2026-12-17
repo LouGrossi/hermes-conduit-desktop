@@ -22,8 +22,8 @@ export interface BotsSeen {
 }
 
 const STORAGE_KEY = 'conduit.botsSeen'
-/** How far this computer's clock may trail the host's when a chat window marks its Bot Chat read now (the phone's activityClockSlack). */
-export const BOT_SEEN_SLACK_MS = 5000
+/** Said in this window when a mark is saved outside the hook (a chat window or docked chat): `storage` events reach only the others. */
+const BOTS_SEEN_EVENT = 'conduit:bots-seen'
 /** At most this many of each are kept; the oldest go first. */
 const LIMIT = 2000
 
@@ -92,6 +92,15 @@ export function seedRooms(seen: BotsSeen, host: string, rooms: readonly { roomId
   return next
 }
 
+/** Saves the Bot Chat as read up to `at` at once, outside React's state (so a closing chat window's last mark is kept), and tells this window's lists. */
+export function markBotSeen(host: string, profile: string, at: number): void {
+  const stored = loadBotsSeen()
+  const next = seeBot(stored, host, profile, at)
+  if (next === stored) return
+  saveBotsSeen(next)
+  window.dispatchEvent(new Event(BOTS_SEEN_EVENT))
+}
+
 /** Two copies as one: each bot and room at the later of the two, so no window's mark is lost. */
 export function mergeBotsSeen(a: BotsSeen, b: BotsSeen): BotsSeen {
   const later = (x: Record<string, number>, y: Record<string, number>) => {
@@ -114,8 +123,13 @@ export function useBotsSeen(): [BotsSeen, (change: (current: BotsSeen) => BotsSe
     const onStorage = (event: StorageEvent) => {
       if (event.key === STORAGE_KEY) setSeen(loadBotsSeen())
     }
+    const onMarked = () => setSeen(current => mergeBotsSeen(loadBotsSeen(current.baseline), current))
     window.addEventListener('storage', onStorage)
-    return () => window.removeEventListener('storage', onStorage)
+    window.addEventListener(BOTS_SEEN_EVENT, onMarked)
+    return () => {
+      window.removeEventListener('storage', onStorage)
+      window.removeEventListener(BOTS_SEEN_EVENT, onMarked)
+    }
   }, [])
   const update = useCallback((change: (current: BotsSeen) => BotsSeen) => {
     setSeen(current => {

@@ -88,7 +88,7 @@ import { screenKey } from '@shared/screenWindows'
 import { useTurnSurfaceHost } from '../state/useTurnSurfaceHost'
 import { useChatFolder } from './ChatFolder'
 import { useQuoteDesk } from '../state/quoteDesk'
-import { BOT_SEEN_SLACK_MS, seeBot, useBotsSeen } from '../state/botsUnread'
+import { markBotSeen } from '../state/botsUnread'
 
 const pageWatched = () => window.conduit.pageWatched()
 const muteHttp = (method: 'GET' | 'PUT', path: string, body?: unknown) => gateway.http(method, path, body)
@@ -352,16 +352,15 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
   const outputs = useTranscriptValue(transcriptStore, state => state.items.filter(item => item.kind === 'output').length)
   // A Bot Chat read here is read in the bots list's dots too (hermes-conduit issue 4349): up to now, as each reply
   // lands and when the window goes, so closing it before the main window's next roster read lights nothing.
-  const [, updateBotsSeen] = useBotsSeen()
+  // Docked too, while it shows: the lists' activity times come from polls that can land after it's left.
   const shownItems = useTranscriptValue(transcriptStore, state => state.items.length)
+  const seesBotChat = botChat && !!host && (!docked || dockedShown)
   useEffect(() => {
-    // Docked, the main window marks it from its own lists.
-    if (!botChat || !host || docked) return
-    // With the phone's clock slack, as the host's activity time is the host's clock.
-    const see = () => updateBotsSeen(current => seeBot(current, host, profile ?? 'default', Date.now() + BOT_SEEN_SLACK_MS))
+    if (!seesBotChat) return
+    const see = () => markBotSeen(host, profile ?? 'default', Date.now())
     see()
     return see
-  }, [botChat, host, profile, docked, shownItems, running, updateBotsSeen])
+  }, [seesBotChat, host, profile, shownItems, running])
 
   // The chat's id on its dashboard: a new chat's once Hermes has stored it.
   const chatId = request.fresh ? (chat.storedId ?? null) : (chat.storedId ?? request.id)

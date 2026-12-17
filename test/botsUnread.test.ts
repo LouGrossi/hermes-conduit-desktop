@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it } from 'vitest'
-import { botUnread, loadBotsSeen, mergeBotsSeen, roomUnread, saveBotsSeen, seeBot, seedRooms, seeRoom, type BotsSeen } from '../src/renderer/src/state/botsUnread'
+import { botUnread, loadBotsSeen, markBotSeen, mergeBotsSeen, roomUnread, saveBotsSeen, seeBot, seedRooms, seeRoom, type BotsSeen } from '../src/renderer/src/state/botsUnread'
 
 const seen = (): BotsSeen => ({ baseline: 1000, bots: {}, rooms: {} })
 const host = 'https://home.example'
@@ -54,5 +54,17 @@ describe("the bots list's unread dots (hermes-conduit issue 4349)", () => {
 
   it('leaves a bot with no Bot Chat without a dot, whatever its other chats did', () => {
     expect(botUnread(seen(), host, { name: 'Atlas', lastActive: 5000 })).toBe(false)
+  })
+
+  it("saves a chat window's mark at once and tells this window", () => {
+    saveBotsSeen(seen())
+    let told = 0
+    const listen = () => told++
+    window.addEventListener('conduit:bots-seen', listen)
+    markBotSeen(host, 'Atlas', 3000)
+    markBotSeen(host, 'Atlas', 2500)
+    window.removeEventListener('conduit:bots-seen', listen)
+    expect(told).toBe(1)
+    expect(botUnread(loadBotsSeen(), host, { name: 'Atlas', botChatId: 'c1', lastActive: 3000 })).toBe(false)
   })
 })
