@@ -45,7 +45,7 @@ import { hasOwnMenu, pageMenuTemplate } from './editMenu'
 import { firefoxHeaders, GoogleSignInPages, googleSignInUserAgent, nameAfterLoad, plainUserAgent } from './browserSignInRules'
 import { browserGoes, errorPage, namesThisComputer } from './hostPageRules'
 import { openedPageServed, serveOpenedPages } from './pages'
-import { realInput, type HandsPage } from './sharedBrowserHands'
+import { realInput, type HandsPage, type HandsReload } from './sharedBrowserHands'
 import { pageFiles } from './sharedBrowserFiles'
 import { PASSKEY_WAITING_MESSAGE } from '../preload/passkeyPage'
 import { Traffic } from './sharedBrowserTraffic'
@@ -92,6 +92,10 @@ interface Tab {
   marking?: boolean
   /** The user's marks on this tab's page, as the page last said them. */
   marks?: PageMark[]
+  /** One guest-only recovery reload the bot's hands may request for this tab, once. */
+  handsRecoveryUsed?: boolean
+  /** The bot's explicit reload: only its own load can confirm it. */
+  handsReload?: { failed: boolean }
 }
 
 interface Presenter {
@@ -566,6 +570,8 @@ export class SharedBrowser {
     const contents = view.webContents
     if (contents.isDestroyed()) return null
     const window = (onTop ? space.attached : space.beneath)!.window
+    const document = tab.document
+    const loadsAtOpen = tab.loads ?? 0
     const page: HandsPage = {
       run: code => contents.executeJavaScript(code, false),
       send: event => {
@@ -612,9 +618,62 @@ export class SharedBrowser {
       mac: isMac,
       who: this.botNames.get(key) ?? '',
       // The bot's files go in through the tab's DevTools protocol, with no picker to answer (sharedBrowserFiles.ts).
-      files: pageFiles(() => (contents.isDestroyed() ? null : contents))
+      files: pageFiles(() => (contents.isDestroyed() ? null : contents)),
+      recoverUnanswered: () => {
+        if (tab.handsRecoveryUsed) return false
+        if (contents.isDestroyed() || tab.view?.webContents !== contents || tab.document !== document || (tab.loads ?? 0) !== loadsAtOpen) return false
+        if (typeof contents.reloadIgnoringCache !== 'function') return false
+        try {
+          contents.reloadIgnoringCache()
+        } catch {
+          return false
+        }
+        // Spent only by a reload that was asked for.
+        tab.handsRecoveryUsed = true
+        return true
+      },
+      reload: () => this.hardReload(tab, contents),
+      document: () => (contents.isDestroyed() || tab.view?.webContents !== contents ? undefined : tab.document),
+      ready: () => !contents.isDestroyed() && tab.view?.webContents === contents && tab.ready === true && !contents.isLoadingMainFrame()
     }
     return { tabId: tab.id, contents, page }
+  }
+
+  /** Reloads the tab through its own load request so its promise identifies this reload. */
+  private hardReload(tab: Tab, contents: WebContents): HandsReload {
+    if (tab.handsReload) tab.handsReload.failed = true
+    const reload = { failed: false, document: undefined as number | undefined }
+    tab.handsReload = reload
+    const failed = (): boolean =>
+      reload.failed ||
+      tab.handsReload !== reload ||
+      contents.isDestroyed() ||
+      tab.view?.webContents !== contents ||
+      (reload.document !== undefined && (!tab.ready || tab.document !== reload.document))
+    const refuse = (): HandsReload => {
+      reload.failed = true
+      return { document: () => reload.document, failed }
+    }
+    if (!tab.url || contents.isDestroyed() || tab.view?.webContents !== contents) return refuse()
+    try {
+      const load = contents.loadURL(tab.url, { extraHeaders: 'Cache-Control: no-cache, no-store\nPragma: no-cache' })
+      void load.then(
+        () => {
+          if (failed()) return
+          if (!tab.ready) {
+            reload.failed = true
+            return
+          }
+          reload.document = tab.document
+        },
+        () => {
+          reload.failed = true
+        }
+      )
+    } catch {
+      return refuse()
+    }
+    return { document: () => reload.document, failed }
   }
 
   private documents = 0
@@ -808,8 +867,10 @@ export class SharedBrowser {
     }
     if (command.kind === 'back') contents.navigationHistory.goBack()
     else if (command.kind === 'forward') contents.navigationHistory.goForward()
-    else if (command.kind === 'reload') contents.reload()
-    else contents.stop()
+    else if (command.kind === 'reload') {
+      if (command.ignoreCache) this.hardReload(tab, contents)
+      else contents.reload()
+    } else contents.stop()
   }
 
   /** The page size chip's menu or a key: Fit Width, 100%, or a size up or down, for every page of this browser. */
