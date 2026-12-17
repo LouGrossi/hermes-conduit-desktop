@@ -18,18 +18,25 @@ export function OwnPeersSection({ host }: { host: string }) {
   const [changing, setChanging] = useState<string | null>(null)
   const current = useRef(host)
   current.current = host
+  // Bumped by each read and each saved mark, so a read that started before a mark was saved can't put the old
+  // mark back.
+  const generation = useRef(0)
 
   const load = async (at: string) => {
     setLoadError(null)
+    const started = ++generation.current
     try {
       const peers = await client.list()
-      if (at === current.current) setLoaded({ key: at, peers })
+      if (at === current.current && started === generation.current) setLoaded({ key: at, peers })
     } catch (error) {
-      if (at === current.current) setLoadError(t('Could not read your other Hermes: {reason}', { reason: linksMessage(error) }))
+      if (at === current.current && started === generation.current) setLoadError(t('Could not read your other Hermes: {reason}', { reason: linksMessage(error) }))
     }
   }
 
   useEffect(() => {
+    // Another Hermes: the last one's error and its save in flight aren't this one's.
+    setActionError(null)
+    setChanging(null)
     void load(host)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [host])
@@ -41,11 +48,17 @@ export function OwnPeersSection({ host }: { host: string }) {
     setActionError(null)
     try {
       const marked = await client.set(peer.id, own)
+      // Only a save that still owns the view: one for another Hermes must not drop that Hermes' read.
+      if (at === current.current) generation.current++
       setLoaded(prior => (prior && prior.key === at && at === current.current ? { key: at, peers: prior.peers.map(p => (p.id === peer.id ? { ...p, own: marked } : p)) } : prior))
     } catch (error) {
-      if (at === current.current) setActionError(t('Could not change {name}: {reason}', { name: ownPeerName(peer), reason: linksMessage(error) }))
+      if (at === current.current) {
+        setActionError(t('Could not change {name}: {reason}', { name: ownPeerName(peer), reason: linksMessage(error) }))
+        // The mark may have been saved before the answer was lost: show what the plugin keeps now.
+        void load(at)
+      }
     } finally {
-      setChanging(null)
+      if (at === current.current) setChanging(prior => (prior === peer.id ? null : prior))
     }
   }
 
@@ -72,6 +85,7 @@ export function OwnPeersSection({ host }: { host: string }) {
               />
               <span>
                 <strong>{ownPeerName(peer)}</strong>
+                {changing === peer.id ? <span className="meta"> {t('Working…')}</span> : null}
                 {peer.rooms.length ? <span className="meta"> {t('In {rooms}', { rooms: peer.rooms.join(', ') })}</span> : null}
               </span>
             </label>
