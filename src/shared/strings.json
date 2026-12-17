@@ -4859,6 +4859,21 @@
     "zh-Hans": "没有人提问。解除阻塞会把它移到就绪。",
     "zh-Hant": "沒有人提問。解除封鎖會把它移到就緒。"
   },
+  "Not delivered to {bot} yet": {
+    "de": "Noch nicht bei {bot} angekommen",
+    "es": "Aún no entregado a {bot}",
+    "fr": "Pas encore remis à {bot}",
+    "id": "Belum terkirim ke {bot}",
+    "it": "Non ancora consegnato a {bot}",
+    "ja": "{bot}にまだ届いていません",
+    "ko": "아직 {bot}에게 전달되지 않음",
+    "pl": "Jeszcze nie dotarło do {bot}",
+    "pt-BR": "Ainda não entregue a {bot}",
+    "ru": "Ещё не доставлено: {bot}",
+    "tr": "{bot} için henüz iletilmedi",
+    "zh-Hans": "尚未送达 {bot}",
+    "zh-Hant": "尚未送達 {bot}"
+  },
   "Nothing finished in the last {count} days.": {
     "de": "In den letzten {count} Tagen wurde nichts erledigt.",
     "es": "Nada terminado en los últimos {count} días.",
