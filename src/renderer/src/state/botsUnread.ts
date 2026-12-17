@@ -22,6 +22,8 @@ export interface BotsSeen {
 }
 
 const STORAGE_KEY = 'conduit.botsSeen'
+/** How far this computer's clock may trail the host's when a chat window marks its Bot Chat read now (the phone's activityClockSlack). */
+export const BOT_SEEN_SLACK_MS = 5000
 /** At most this many of each are kept; the oldest go first. */
 const LIMIT = 2000
 
@@ -54,9 +56,9 @@ export function saveBotsSeen(seen: BotsSeen): void {
   }
 }
 
-/** Whether the bot's Bot Chat moved on since it was last seen here; never while it's open. */
-export function botUnread(seen: BotsSeen, host: string, bot: { name: string; lastActive?: number }, open = false): boolean {
-  if (open || !bot.lastActive) return false
+/** Whether the bot's Bot Chat moved on since it was last seen here; never while it's open, nor for a bot with no Bot Chat (its activity is another chat's). */
+export function botUnread(seen: BotsSeen, host: string, bot: { name: string; lastActive?: number; botChatId?: string }, open = false): boolean {
+  if (open || !bot.lastActive || !bot.botChatId) return false
   return bot.lastActive > Math.max(seen.baseline, seen.bots[botSeenKey(host, bot.name)] ?? 0)
 }
 

@@ -2958,7 +2958,11 @@ function Shell({
     },
     [botsSeen, seenHost, windowedKeys]
   )
-  const roomFaceUnread = useCallback((room: Room, host?: string) => isRoomUnread(botsSeen, host ?? seenHost, room), [botsSeen, seenHost])
+  // Another dashboard's rooms wear none: they open docked, where nothing marks them seen (the map's Bots Home gap).
+  const roomFaceUnread = useCallback(
+    (room: Room, host?: string) => (!host || host === seenHost) && isRoomUnread(botsSeen, seenHost, room),
+    [botsSeen, seenHost]
+  )
   /** What wears a dot in the bots list, for the app icon's number: each Bot Chat by its id, so one that also waits counts once. */
   const botsUnreadIds = useMemo(() => {
     const ids: string[] = []

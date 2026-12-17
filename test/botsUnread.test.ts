@@ -10,14 +10,14 @@ describe("the bots list's unread dots (hermes-conduit issue 4349)", () => {
 
   it('reads a Bot Chat from before the first look as read, and a newer reply as unread until seen', () => {
     let s = seen()
-    expect(botUnread(s, host, { name: 'Atlas', lastActive: 900 })).toBe(false)
-    expect(botUnread(s, host, { name: 'Atlas', lastActive: 2000 })).toBe(true)
-    expect(botUnread(s, host, { name: 'Atlas', lastActive: 2000 }, true)).toBe(false)
+    expect(botUnread(s, host, { name: 'Atlas', botChatId: 'c1', lastActive: 900 })).toBe(false)
+    expect(botUnread(s, host, { name: 'Atlas', botChatId: 'c1', lastActive: 2000 })).toBe(true)
+    expect(botUnread(s, host, { name: 'Atlas', botChatId: 'c1', lastActive: 2000 }, true)).toBe(false)
     s = seeBot(s, host, 'Atlas', 2000)
-    expect(botUnread(s, host, { name: 'atlas', lastActive: 2000 })).toBe(false)
-    expect(botUnread(s, host, { name: 'Atlas', lastActive: 3000 })).toBe(true)
+    expect(botUnread(s, host, { name: 'atlas', botChatId: 'c1', lastActive: 2000 })).toBe(false)
+    expect(botUnread(s, host, { name: 'Atlas', botChatId: 'c1', lastActive: 3000 })).toBe(true)
     // Another dashboard's bot of the same name keeps its own.
-    expect(botUnread(s, 'https://far.example', { name: 'Atlas', lastActive: 2000 })).toBe(true)
+    expect(botUnread(s, 'https://far.example', { name: 'Atlas', botChatId: 'c1', lastActive: 2000 })).toBe(true)
     expect(seeBot(s, host, 'Atlas', 1500)).toBe(s)
     expect(botUnread(s, host, { name: 'Quiet' })).toBe(false)
   })
@@ -40,7 +40,7 @@ describe("the bots list's unread dots (hermes-conduit issue 4349)", () => {
     saveBotsSeen(seeRoom(seeBot(first, host, 'Atlas', 6000), host, 'r1', 2))
     const again = loadBotsSeen(9000)
     expect(again.baseline).toBe(5000)
-    expect(botUnread(again, host, { name: 'Atlas', lastActive: 6000 })).toBe(false)
+    expect(botUnread(again, host, { name: 'Atlas', botChatId: 'c1', lastActive: 6000 })).toBe(false)
     expect(roomUnread(again, host, { roomId: 'r1', latestSeq: 3 })).toBe(true)
   })
 
@@ -50,5 +50,9 @@ describe("the bots list's unread dots (hermes-conduit issue 4349)", () => {
     const both = mergeBotsSeen(theirs, mine)
     expect(both.bots[`${host}\tatlas`]).toBe(2000)
     expect(both.rooms[`${host}\tr1`]).toBe(7)
+  })
+
+  it('leaves a bot with no Bot Chat without a dot, whatever its other chats did', () => {
+    expect(botUnread(seen(), host, { name: 'Atlas', lastActive: 5000 })).toBe(false)
   })
 })

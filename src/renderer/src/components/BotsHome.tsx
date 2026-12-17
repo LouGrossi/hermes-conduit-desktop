@@ -909,7 +909,7 @@ export function BotsHome({
       ? section.items.reduce((sum, tile) => sum + ((tile.own ? work?.get(tile.bot.name) : otherWork?.get(keptWorkKey(tile.host, tile.bot.name)))?.needsYou ?? 0), 0)
       : 0;
     // Folded, a heading wears the dot for what it hides (GLM, desktop#2005), as the chat list's do.
-    const unreadInside = isFolded && !waiting
+    const unreadInside = isFolded
       && (section.items.some((tile) => !tileOpen(tile) && (botUnread?.(tile) ?? false))
         || roomsIn(section.name).some((room) => !(!side.openHost && side.openRoomId === room.roomId) && (roomUnread?.(room) ?? false)));
     const title = section.name ?? t("Other");
