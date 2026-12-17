@@ -55,4 +55,5 @@ it('reads the routes’ answer', () => {
 it('names a typed platform that shares a name with an object property as typed', () => {
   expect(sourceName('constructor')).toBe('Constructor')
   expect(sourceName('irc')).toBe('IRC')
+  expect(sourceName('my_bot_')).toBe('My Bot')
 })
