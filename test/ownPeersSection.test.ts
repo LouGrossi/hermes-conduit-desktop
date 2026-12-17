@@ -7,7 +7,9 @@ import { settle } from './hookHarness'
 const calls = vi.hoisted(() => ({ handler: (async () => ({})) as (method: string, path: string, body?: unknown) => Promise<unknown> }))
 vi.mock('../src/renderer/src/gateway', () => ({ gateway: { http: (method: string, path: string, body?: unknown) => calls.handler(method, path, body) } }))
 
-import { OwnPeersSection } from '../src/renderer/src/components/OwnPeersSection'
+// Loaded by path, as the other page tests do: the test project's tsc has no JSX.
+const SECTION = '../src/renderer/src/components/OwnPeersSection.tsx'
+const { OwnPeersSection } = (await import(/* @vite-ignore */ SECTION)) as { OwnPeersSection: (props: { host: string }) => null }
 
 const peers = (id: string, own = false) => ({ ok: true, peers: [{ peer_id: id, handles: [id], rooms: [], own }] })
 
