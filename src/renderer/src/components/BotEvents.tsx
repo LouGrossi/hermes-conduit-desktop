@@ -209,12 +209,12 @@ function RuleEditor({
   const sources = offered.includes(start.source) ? offered : [...offered, start.source]
   const change = (patch: Partial<EventRule>) => setRule(current => ({ ...current, ...patch }))
   // A route the rule names that the host no longer lists stays, so it can be taken off.
+  // One row per name, whatever its case: a row's key is its name.
+  const seen = new Set<string>()
   const routes = [
     ...listed,
-    ...start.routes
-      .filter(name => !listed.some(r => r.name.toLowerCase() === name.toLowerCase()))
-      .map((name): WebhookRoute => ({ name, mcp: false, server: '', event: '', description: '', events: [] }))
-  ]
+    ...start.routes.map((name): WebhookRoute => ({ name, mcp: false, server: '', event: '', description: '', events: [] }))
+  ].filter(route => !seen.has(route.name.toLowerCase()) && !!seen.add(route.name.toLowerCase()))
   const picked = (name: string) => rule.routes.some(r => r.toLowerCase() === name.toLowerCase())
   const pick = (name: string, on: boolean) =>
     change({ routes: [...rule.routes.filter(r => r.toLowerCase() !== name.toLowerCase()), ...(on ? [name] : [])] })
@@ -269,7 +269,7 @@ function RuleEditor({
           {routes.length ? (
             <>
               {routes.map(route => (
-                <label key={route.name} className="toggle bot-event-route">
+                <label key={route.name} className="toggle">
                   <input type="checkbox" role="switch" checked={picked(route.name)} disabled={busy} onChange={e => pick(route.name, e.target.checked)} />
                   <span>
                     {routeTitle(route)}
