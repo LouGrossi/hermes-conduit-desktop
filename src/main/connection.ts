@@ -20,6 +20,7 @@ import { clarifyAnswer, promptRequest, promptsGone, type AuthorityPrompt, type P
 import { JsonRpcGatewayClient, type WebSocketLike } from '../vendor/hermes-shared/json-rpc-gateway'
 import type { UserDeviceAnswer, UserDeviceDeclaration } from '../vendor/hermes-shared/user-device'
 import { reconnectBackoffDelayMs, isStableOpen } from '../vendor/hermes-shared/reconnect-backoff'
+import { ReplayCursors, REPLAY_TIMEOUT_MS } from './replayCursors'
 import {
   AuthError,
   CONDUIT_HEADERS,
@@ -253,6 +254,10 @@ export class Connection {
   private readied = new WeakSet<JsonRpcGatewayClient>()
   private readyWaiters: { client: JsonRpcGatewayClient; go: () => void }[] = []
   private client: JsonRpcGatewayClient | null = null
+  /** Each chat's replay cursor on each dashboard (`replayCursors.ts`): kept across sockets for the next one's resume. */
+  private cursors = new ReplayCursors()
+  /** The chats a client's socket has resumed: a resume of one of them sends no reconnect replay. */
+  private resumedOn = new WeakMap<JsonRpcGatewayClient, Set<string>>()
   /** Takes this connection's handlers off its client, so the client can be handed on. */
   private unbind: (() => void)[] = []
   private status: ConnectionStatus = { phase: 'signed-out' }
@@ -837,9 +842,46 @@ export class Connection {
     // a socket replaced meanwhile (another host, a sign-out): never sent on the new one
     if (!this.client || this.client !== asked || this.status.phase !== 'open') throw Object.assign(new Error(t('Not connected to Hermes.')), { data: { reason: 'not_connected' } })
     const sent = withSubmissionId(method, params, this.status.sessionAuthority === true)
-    const result = await this.client.request<T>(method, sent, rpcTimeoutMs(method, sent))
+    const client = this.client
+    const authority = this.status.sessionAuthority === true
+    if (method === 'session.resume' && authority) this.sendReconnectReplay(client, sent)
+    const result = await client.request<T>(method, sent, rpcTimeoutMs(method, sent))
+    if (method === 'session.resume') this.noteResumed(client, sent, result, authority)
     this.noteChat(sent, result, askedAt)
     return result
+  }
+
+  /**
+   * Hermes' live reconnect, as the phone sends it (hermes-conduit's map entry Reconnecting to Hermes): a chat
+   * this socket hasn't resumed yet, with a cursor an earlier socket kept, gets `session.events.since` from that
+   * cursor just ahead of its resume. Hermes then reopens it as the same viewer coming back, skipping the settings
+   * re-read and reusing the tool inventory, which a plain resume after 30 s away rebuilt. Hermes answers a socket's
+   * session requests one at a time in order, so the frame isn't waited for; its answer is dropped, as a plain
+   * reconnect drops the events between sockets (the chat's rows are read again), and a refusal leaves a plain open.
+   */
+  private sendReconnectReplay(client: JsonRpcGatewayClient, params: Record<string, unknown>): void {
+    const sessionId = params.session_id
+    if (typeof sessionId !== 'string' || !sessionId || this.resumedOn.get(client)?.has(sessionId)) return
+    const cursor = this.cursors.cursor(this.saved?.url ?? '', sessionId)
+    if (!cursor) return
+    const profile = typeof params.profile === 'string' && params.profile ? { profile: params.profile } : {}
+    void client
+      .request('session.events.since', { session_id: sessionId, last_seen: cursor.sequence, replay_epoch: cursor.epoch, ...profile }, REPLAY_TIMEOUT_MS)
+      .catch(() => undefined)
+  }
+
+  /** A resume's answer: its cursor under every id it answered for, and the chat held by this socket. */
+  private noteResumed(client: JsonRpcGatewayClient, params: Record<string, unknown>, result: unknown, authority: boolean): void {
+    const row = result && typeof result === 'object' && !Array.isArray(result) ? (result as Record<string, unknown>) : null
+    const ids = [params.session_id, row?.session_id, row?.stored_session_id].filter((id): id is string => typeof id === 'string' && id !== '')
+    let held = this.resumedOn.get(client)
+    if (!held) this.resumedOn.set(client, (held = new Set()))
+    for (const id of ids) held.add(id)
+    if (!authority || !row) return
+    const epoch = row.replay_epoch
+    const sequence = row.last_sequence
+    if (typeof epoch !== 'string' || !epoch || typeof sequence !== 'number' || !Number.isInteger(sequence) || sequence < 0) return
+    for (const id of new Set(ids)) this.cursors.note(this.saved?.url ?? '', id, { epoch, sequence })
   }
 
   /**
@@ -1191,6 +1233,7 @@ export class Connection {
         const id = (event.payload as { prompt_id?: unknown } | undefined)?.prompt_id
         if (typeof id === 'string' && this.pending.get(id)?.prompt) this.dropRequest(id)
       }
+      if (this.status.sessionAuthority && event.session_id && typeof event.seq === 'number') this.cursors.advance(this.saved?.url ?? '', event.session_id, event.seq)
       const admission = (event as { admission_id?: unknown }).admission_id
       this.deps.onEvent({
         type: event.type,

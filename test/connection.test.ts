@@ -1147,6 +1147,46 @@ describe('Needs you requests', () => {
     expect(h.requests.at(-1)).toEqual([])
   })
 
+  it("sends the chat's replay cursor just ahead of its resume on the next socket, never on the one that holds it", async () => {
+    const h = await open()
+    const first = h.sockets[0]!
+    const opened = h.connection.rpc('session.resume', { session_id: 'live-1', profile: 'furina' })
+    await replyTo(first, 'session.resume', { session_id: 'live-1', replay_epoch: 'ep', last_sequence: 10, prompts: [] })
+    await opened
+    first.serverSends({ jsonrpc: '2.0', method: 'event', params: { type: 'status.update', session_id: 'live-1', seq: 14, payload: {} } })
+    // The socket already holds the chat: a plain resume.
+    const again = h.connection.rpc('session.resume', { session_id: 'live-1', profile: 'furina' })
+    await replyTo(first, 'session.resume', { session_id: 'live-1', prompts: [] })
+    await again
+    expect(sentFrames(first).filter(f => f.method === 'session.events.since')).toEqual([])
+
+    first.serverDrops()
+    h.timers.at(-1)!()
+    await tick()
+    await tick()
+    const second = h.sockets.at(-1)!
+    expect(second).not.toBe(first)
+    const before = second.sent.length
+    const reopened = h.connection.rpc('session.resume', { session_id: 'live-1', profile: 'furina' })
+    await until(() => sentFrames(second).some(f => f.method === 'session.resume'))
+    const frames = sentFrames(second).slice(before)
+    expect(frames.map(f => f.method)).toEqual(['session.events.since', 'session.resume'])
+    expect(frames[0]!.params).toEqual({ session_id: 'live-1', last_seen: 14, replay_epoch: 'ep', profile: 'furina' })
+    // Its answer is no caller's; the resume's lands as before.
+    second.serverSends({ jsonrpc: '2.0', id: frames[0]!.id, result: { events: [], snapshot_required: false } })
+    await replyTo(second, 'session.resume', { session_id: 'live-1', replay_epoch: 'ep', last_sequence: 20, prompts: [] })
+    await expect(reopened).resolves.toMatchObject({ session_id: 'live-1' })
+  })
+
+  it('sends no replay for a chat no socket has resumed', async () => {
+    const h = await open()
+    const socket = h.sockets[0]!
+    const opened = h.connection.rpc('session.resume', { session_id: 'live-2' })
+    await replyTo(socket, 'session.resume', { session_id: 'live-2', prompts: [] })
+    await opened
+    expect(sentFrames(socket).some(f => f.method === 'session.events.since')).toBe(false)
+  })
+
   it('forgets requests when the socket goes', async () => {
     const h = await open()
     h.sockets[0]!.serverSends({ jsonrpc: '2.0', id: 'srq-4', method: 'approval', params: { session_id: 'live-1' } })
