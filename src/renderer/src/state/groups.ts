@@ -168,11 +168,16 @@ export function rosterAfter(room: Room, change: { add?: Pick<Bot, 'name' | 'titl
 }
 
 /** The bots that could join `room`: not in it, one the host can seat (`seatable_profiles`, when it says), with a free @handle. */
-export function botsToAdd<B extends Pick<Bot, 'name' | 'title'>>(room: Room, bots: readonly B[], seatable: readonly string[] | null): B[] {
+export function botsToAdd<B extends Pick<Bot, 'name' | 'title'> & { previousNames?: string[] }>(room: Room, bots: readonly B[], seatable: readonly string[] | null): B[] {
   if (room.members.length >= ROOM_MAX_MEMBERS) return []
-  const seated = new Set(room.members.filter(m => !m.peer).map(m => (m.profile ?? m.memberId).toLowerCase()))
+  const seated = new Set(room.members.filter(m => !m.peer).flatMap(m => [m.profile, m.memberId]).filter((n): n is string => !!n).map(n => n.toLowerCase()))
   const seats = seatable ? new Set(seatable.map(p => p.toLowerCase())) : null
-  return bots.filter(bot => !seated.has(bot.name.toLowerCase()) && (!seats || seats.has(bot.name.toLowerCase())) && typeof rosterAfter(room, { add: bot }) !== 'string')
+  // A room keeps the name a bot joined with: one renamed since is still in it (phone issue 4793).
+  // A name another bot has now is that bot's seat, never an old name's.
+  const current = new Set(bots.map(b => b.name.toLowerCase()))
+  const isSeated = (bot: B) => seated.has(bot.name.toLowerCase()) ||
+    (bot.previousNames ?? []).some(n => !current.has(n.toLowerCase()) && seated.has(n.toLowerCase()))
+  return bots.filter(bot => !isSeated(bot) && (!seats || seats.has(bot.name.toLowerCase())) && typeof rosterAfter(room, { add: bot }) !== 'string')
 }
 
 export function roomFromWire(value: unknown): Room | null {
