@@ -73783,5 +73783,50 @@
     "tr": "Bu kelimelerden birini içeren olay eşleşir. Seçtiğin rotalardaki her olayı getirmek için ikisini de boş bırak.",
     "zh-Hans": "事件包含其中任意一个词时即匹配。两项都留空即可接收所选路由的每个事件。",
     "zh-Hant": "事件包含其中任一個字詞時即符合。兩項都留空即可接收所選路由的每個事件。"
+  },
+  "Getting ready": {
+    "de": "Vorbereitung",
+    "es": "Preparación",
+    "fr": "Préparation",
+    "id": "Persiapan",
+    "it": "Preparazione",
+    "ja": "準備",
+    "ko": "준비",
+    "pl": "Przygotowanie",
+    "pt-BR": "Preparação",
+    "ru": "Подготовка",
+    "tr": "Hazırlık",
+    "zh-Hans": "准备",
+    "zh-Hant": "準備"
+  },
+  "Pulse hasn’t had an update from {device} since {day}, so it may have missed changes to your calendar or reminders. Opening Conduit there catches it up.": {
+    "de": "Pulse hat seit {day} nichts mehr von {device} bekommen und hat Änderungen an deinem Kalender oder deinen Erinnerungen vielleicht verpasst. Öffne Conduit dort, um es nachzuholen.",
+    "es": "Pulse no ha recibido nada de {device} desde el {day}, así que puede que se haya perdido cambios en tu calendario o tus recordatorios. Abre Conduit allí para ponerlo al día.",
+    "fr": "Pulse n’a rien reçu de {device} depuis le {day} et a peut-être manqué des changements dans ton calendrier ou tes rappels. Ouvre Conduit sur cet appareil pour le mettre à jour.",
+    "id": "Pulse belum menerima pembaruan dari {device} sejak {day}, jadi mungkin melewatkan perubahan di kalender atau pengingatmu. Buka Conduit di sana untuk menyusulnya.",
+    "it": "Pulse non riceve aggiornamenti da {device} dal {day}, quindi potrebbe aver perso modifiche al calendario o ai promemoria. Apri Conduit lì per aggiornarlo.",
+    "ja": "Pulseは{day}から{device}の更新を受け取っていないため、カレンダーやリマインダーの変更を見逃しているかもしれません。そちらでConduitを開くと最新になります。",
+    "ko": "Pulse가 {day} 이후로 {device}에서 업데이트를 받지 못해 캘린더나 미리 알림의 변경 사항을 놓쳤을 수 있어요. 그 기기에서 Conduit을 열면 따라잡아요.",
+    "pl": "Pulse nie dostał aktualizacji z {device} od {day}, więc mógł przegapić zmiany w Twoim kalendarzu lub przypomnieniach. Otwórz tam Conduit, żeby to nadrobić.",
+    "pt-BR": "O Pulse não recebe atualizações de {device} desde {day}, então pode ter perdido mudanças no seu calendário ou lembretes. Abra o Conduit lá para atualizar.",
+    "ru": "Pulse не получал обновлений с {device} с {day} и мог пропустить изменения в календаре или напоминаниях. Откройте там Conduit, чтобы всё догнать.",
+    "tr": "Pulse {day} tarihinden beri {device} cihazından güncelleme almadı, bu yüzden takvimindeki veya anımsatıcılarındaki değişiklikleri kaçırmış olabilir. Orada Conduit'i açman onu günceller.",
+    "zh-Hans": "Pulse 自 {day} 起没有收到 {device} 的更新，可能错过了你日历或提醒事项的变化。在那台设备上打开 Conduit 即可同步。",
+    "zh-Hant": "Pulse 自 {day} 起沒有收到 {device} 的更新，可能錯過了你行事曆或提醒事項的變動。在那台裝置上打開 Conduit 即可同步。"
+  },
+  "Pulse hasn’t heard where you are from {device} since {day}. Opening Conduit there catches it up.": {
+    "de": "Pulse hat seit {day} von {device} nicht mehr erfahren, wo du bist. Öffne Conduit dort, um es nachzuholen.",
+    "es": "Pulse no sabe dónde estás según {device} desde el {day}. Abre Conduit allí para ponerlo al día.",
+    "fr": "Pulse ne sait plus où tu es depuis le {day} : {device} ne l’a plus indiqué. Ouvre Conduit sur cet appareil pour le mettre à jour.",
+    "id": "Pulse belum tahu lokasimu dari {device} sejak {day}. Buka Conduit di sana untuk menyusulnya.",
+    "it": "Pulse non sa dove sei da {device} dal {day}. Apri Conduit lì per aggiornarlo.",
+    "ja": "Pulseは{day}から{device}の現在地を受け取っていません。そちらでConduitを開くと最新になります。",
+    "ko": "Pulse가 {day} 이후로 {device}에서 현재 위치를 받지 못했어요. 그 기기에서 Conduit을 열면 따라잡아요.",
+    "pl": "Pulse nie wie, gdzie jesteś, z {device} od {day}. Otwórz tam Conduit, żeby to nadrobić.",
+    "pt-BR": "O Pulse não sabe onde você está pelo {device} desde {day}. Abra o Conduit lá para atualizar.",
+    "ru": "Pulse не знает, где вы, по данным {device} с {day}. Откройте там Conduit, чтобы всё догнать.",
+    "tr": "Pulse {day} tarihinden beri {device} cihazından nerede olduğunu öğrenemedi. Orada Conduit'i açman onu günceller.",
+    "zh-Hans": "Pulse 自 {day} 起没有从 {device} 得知你的位置。在那台设备上打开 Conduit 即可同步。",
+    "zh-Hant": "Pulse 自 {day} 起沒有從 {device} 得知你的位置。在那台裝置上打開 Conduit 即可同步。"
   }
 }
