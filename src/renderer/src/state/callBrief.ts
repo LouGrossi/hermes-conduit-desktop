@@ -21,11 +21,12 @@ export interface CallBrief {
 }
 
 const REASON_CHARACTERS = 500
+const TITLE_CHARACTERS = 120
 
 /** A ring's brief; null for a ring that says nothing about itself. */
 export function ringBrief(ring: Ring): CallBrief | null {
   const reason = (ring.reason || ring.body).replace(/\s+/g, ' ').trim().slice(0, REASON_CHARACTERS)
-  const title = ring.title.replace(/\s+/g, ' ').trim().slice(0, 120)
+  const title = ring.title.replace(/\s+/g, ' ').trim().slice(0, TITLE_CHARACTERS)
   if (!reason && !title && !ring.kind) return null
   return { kind: ring.kind, title, reason, name: ring.name.trim() }
 }
