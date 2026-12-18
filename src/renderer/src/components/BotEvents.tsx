@@ -47,6 +47,11 @@ const OUTCOME_TITLES: Record<Outcome, () => string> = {
 export function BotEvents({ bot, botName, host }: { bot: string; botName: string; host?: string }) {
   const contextHost = useContext(SummaryHost)
   const pageHost = host ?? (contextHost || undefined)
+  // Keep drafts, samples and pending requests scoped to the dashboard that loaded them.
+  return <HostEvents key={JSON.stringify([pageHost, bot])} bot={bot} botName={botName} pageHost={pageHost} />
+}
+
+function HostEvents({ bot, botName, pageHost }: { bot: string; botName: string; pageHost?: string }) {
   const http: Http = useMemo(() => {
     const send = pageHost ? shownHostHttp(pageHost) : gateway.http
     return (method, path, body) => send(method, path, body)
@@ -55,7 +60,7 @@ export function BotEvents({ bot, botName, host }: { bot: string; botName: string
   const [missing, setMissing] = useState(false)
   const [loadError, setLoadError] = useState(false)
   const [editing, setEditing] = useState<EventRule | null>(null)
-  // Another bot opened in the editor: an older read is dropped.
+  // Drop an older read if a newer refresh started.
   const generation = useRef(0)
   const loaded = useRef(false)
 
@@ -78,12 +83,8 @@ export function BotEvents({ bot, botName, host }: { bot: string; botName: string
   }
 
   useEffect(() => {
-    setRules(null)
-    loaded.current = false
-    setMissing(false)
-    setEditing(null)
     void load()
-  }, [bot])
+  }, [])
 
   if (missing) return null
   return (
