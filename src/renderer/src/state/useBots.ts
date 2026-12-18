@@ -19,19 +19,16 @@ export function useBots(connected: boolean, host = '', { withSessions = true }: 
   const [error, setError] = useState<string | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const names = useRef<string[]>([])
+  /** Each bot's has_avatar as the roster last said it, for the picture round. */
+  const pictures = useRef(new Map<string, boolean>())
 
   const load = useCallback(async () => {
     try {
       const body = await gateway.rpc('profiles.list', withSessions ? { include_sessions: true } : {})
       const roster = rosterFromProfiles(body)
-      names.current = [...roster.bots, ...roster.hidden].map(bot => bot.name)
-      void recheckAvatars(host, names.current, { force: true })
-        .then(moved => {
-          // A picture added or taken away on the host: the roster's has_avatar is read again.
-          if (moved) void load()
-        })
-        .catch(() => {})
+      pictures.current = new Map([...roster.bots, ...roster.hidden].map(bot => [bot.name, bot.hasAvatar]))
+      // Read again where a picture moved; a roster that disagrees on which bots have one waits for the round.
+      void recheckAvatars(host, [...pictures.current.keys()], { force: true }).catch(() => {})
       if (withSessions && keepsFor(host)) keptRosters.set(host, { bots: roster.bots, hidden: roster.hidden, protocol: roster.protocol, at: Date.now() })
       setBots(roster.bots)
       setHidden(roster.hidden)
@@ -53,10 +50,11 @@ export function useBots(connected: boolean, host = '', { withSessions = true }: 
     })
     // Hermes says nothing when a picture's file changes, so its revision is asked on a round while the window shows.
     const round = setInterval(() => {
-      if (document.visibilityState !== 'visible' || names.current.length === 0) return
-      void recheckAvatars(host, names.current)
-        .then(moved => {
-          if (moved) void load()
+      if (document.visibilityState !== 'visible' || pictures.current.size === 0) return
+      void recheckAvatars(host, [...pictures.current.keys()])
+        .then(has => {
+          // A picture added or taken away on the host, or before this roster's read: its has_avatar is read again.
+          if (has && [...has].some(([name, picture]) => pictures.current.has(name) && pictures.current.get(name) !== picture)) void load()
         })
         .catch(() => {})
     }, AVATAR_RECHECK_MS)
@@ -130,46 +128,51 @@ const revisionsMissing = new Set<string>()
 
 /**
  * Asks `host` (the window's dashboard) for the named bots' picture revisions and reads again each picture whose
- * file moved. True when a picture came or went, so the caller reads the roster's has_avatar again.
+ * file moved. Gives whether each bot has a picture, by its revision, for the caller to hold against the roster's
+ * has_avatar; null when nothing was asked or answered.
  * `force`: a roster read asks even just after a round did.
  */
-export async function recheckAvatars(host: string, names: readonly string[], { force = false } = {}): Promise<boolean> {
+export async function recheckAvatars(
+  host: string,
+  names: readonly string[],
+  { force = false } = {}
+): Promise<Map<string, boolean> | null> {
   // A window that never names its dashboard (a chat window, Quick Ask, a docked chat or Pulse) keeps its pictures
   // under '', and asks its own connection, which is `host`'s.
-  if (names.length === 0 || (avatarHost && host !== avatarHost) || revisionsMissing.has(host)) return false
+  if (names.length === 0 || (avatarHost && host !== avatarHost) || revisionsMissing.has(host)) return null
   const now = Date.now()
-  if (!force && now - (revisionsAskedAt.get(host) ?? -Infinity) < AVATAR_RECHECK_MS / 2) return false
+  if (!force && now - (revisionsAskedAt.get(host) ?? -Infinity) < AVATAR_RECHECK_MS / 2) return null
   revisionsAskedAt.set(host, now)
   let body: unknown
   try {
     body = await gateway.http('GET', `${AVATAR_REVISIONS_PATH}?names=${encodeURIComponent(names.join(','))}`, undefined, 10_000)
   } catch (e) {
     if ((e as { code?: unknown })?.code === 404) revisionsMissing.add(host)
-    return false
+    return null
   }
   // Another dashboard shown meanwhile: its pictures aren't these.
-  if (avatarHost && host !== avatarHost) return false
+  if (avatarHost && host !== avatarHost) return null
   return avatarRevisionsMoved(avatarHost, body)
 }
 
-/** Takes an answer's revisions; a picture whose revision moved is read again. True when one came or went. */
-export function avatarRevisionsMoved(host: string, body: unknown): boolean {
+/** Takes an answer's revisions; a picture whose revision moved is read again. Whether each bot has a picture. */
+export function avatarRevisionsMoved(host: string, body: unknown): Map<string, boolean> | null {
   const revisions = body && typeof body === 'object' ? (body as { revisions?: unknown }).revisions : undefined
-  if (!revisions || typeof revisions !== 'object') return false
-  let cameOrWent = false
+  if (!revisions || typeof revisions !== 'object') return null
+  const has = new Map<string, boolean>()
   for (const [name, value] of Object.entries(revisions as Record<string, unknown>)) {
     const revision = typeof value === 'string' ? value : null
     const key = avatarKey(name, host)
     const seen = avatarRevisions.get(key)
     avatarRevisions.set(key, revision)
+    has.set(name, revision !== null)
     // First sighting: the picture read this launch is the one it names, or is read from it.
     if (seen === undefined || seen === revision) continue
-    if ((seen === null) !== (revision === null)) cameOrWent = true
     avatarCache.delete(key)
     avatarValues.delete(key)
     window.dispatchEvent(new CustomEvent(AVATAR_CHANGED, { detail: name }))
   }
-  return cameOrWent
+  return has
 }
 
 /** A bot's picture changed here: read it again wherever it shows. */

@@ -91,6 +91,26 @@ describe("a bot's picture changed on the host (desktop issue 2086)", () => {
     hook.unmount()
   })
 
+  it('reads the roster again when it disagrees with the first revision it sees', async () => {
+    const dashboard = `d${Math.random()}`
+    setAvatarHost(dashboard)
+    // The roster was read before the picture was added; the first revision already has it.
+    hasAvatar = false
+    revision = 'png:4:6'
+    const hook = renderHook(() => useBots(true, dashboard, { withSessions: false }), undefined)
+    await settle()
+    expect(rosterReads).toBe(1)
+    hasAvatar = true
+    vi.advanceTimersByTime(AVATAR_RECHECK_MS)
+    await settle()
+    expect(rosterReads).toBe(2)
+    // Agreeing now: the round reads nothing more.
+    vi.advanceTimersByTime(AVATAR_RECHECK_MS)
+    await settle()
+    expect(rosterReads).toBe(2)
+    hook.unmount()
+  })
+
   it('works in a window that never names its dashboard (a chat window, Quick Ask)', async () => {
     setAvatarHost('')
     const hook = renderHook(() => useBots(true, 'https://far.example', { withSessions: false }), undefined)
