@@ -46,7 +46,7 @@ import {
   type HotkeyName,
   type PcRequest
 } from '../shared/ipc'
-import { normalizeBaseUrl, probeHost } from './auth'
+import { probeHost, sameCertificateAddress } from './auth'
 import { forgetSignInSession, openSignInWindow } from './browserSignIn'
 import { openedPageUrl, pageServed, pageUrl, registerPageScheme, servePages } from './pages'
 import { browserKey } from '../shared/sharedBrowser'
@@ -66,7 +66,7 @@ import { hostToOpenInstead } from './downHostMove'
 import { readServerCertificate } from './serverCertificate'
 import { hostSpellings, isThisComputer, localSpelling, showOnComputerLabel } from './localFolders'
 import { readFile, stat, writeFile } from 'node:fs/promises'
-import { checkClientCertificate, presentsCertificate, readClientCertificate } from './clientCertificates'
+import { checkClientCertificate, readClientCertificate } from './clientCertificates'
 import { homedir } from 'node:os'
 import { hostFileName, hostFilePath, dataUrlBytes, streamToFile, isDashboardPage, kanbanAttachmentPath, chatExportPath, chatExportName, copyDown } from './hostFiles'
 import { Connection, DISPLAY_SOCKET_PATH } from './connection'
@@ -1815,7 +1815,7 @@ function registerIpc(): void {
     if (!cleaned.ok) return { ok: false, error: cleaned.error }
     // Connection Setup's saved certificate, when the window didn't choose another (or take it off),
     // and only for the same host and port: editHost keeps it on no other, and it is never presented elsewhere.
-    const saved = certificate === undefined && typeof editing === 'string' && sameAddress(url, editing) ? connection.savedCertificate(editing) : undefined
+    const saved = certificate === undefined && typeof editing === 'string' && sameCertificateAddress(url, editing) ? connection.savedCertificate(editing) : undefined
     const chosen = certificate ? checkClientCertificate(certificate) : saved
     if (certificate && !chosen) return { ok: false, error: t('Conduit couldn’t read this certificate. Choose a .p12 or .pfx file, or a PEM certificate and its key.') }
     return probeHost(url, globalThis.fetch.bind(globalThis), cleaned.headers, chosen)
@@ -1836,8 +1836,8 @@ function registerIpc(): void {
       chosen = read.map(file => ({ name: basename(file.path), data: file.bytes.toString('base64') }))
     } else if (Array.isArray(files) && files.every(f => f && typeof f.name === 'string' && typeof f.data === 'string')) {
       chosen = (files as ClientCertificateFile[]).slice(0, 4)
-      // The same 1 MB cap as a picked file, in base64.
-      if (chosen.some(file => file.data.length > 1_400_000)) return { ok: false, reason: 'unreadable', error: t('Conduit couldn’t read this certificate. Choose a .p12 or .pfx file, or a PEM certificate and its key.'), files: [] }
+      // The same 1 MB cap as a picked file: 1,000,000 bytes is 1,333,336 base64 characters.
+      if (chosen.some(file => file.data.length > 1_333_336)) return { ok: false, reason: 'unreadable', error: t('Conduit couldn’t read this certificate. Choose a .p12 or .pfx file, or a PEM certificate and its key.'), files: [] }
     } else return null
     const result = readClientCertificate(chosen, typeof passphrase === 'string' ? passphrase : undefined)
     return result.ok ? result : { ...result, files: chosen }
@@ -2655,14 +2655,5 @@ async function captureScreen(win: BrowserWindow | null): Promise<string | null> 
       }
       dockPresence?.release()
     }
-  }
-}
-
-/** Whether a typed address is the saved one's host and port, over HTTPS. */
-function sameAddress(typed: string, saved: string): boolean {
-  try {
-    return presentsCertificate(normalizeBaseUrl(typed), saved)
-  } catch {
-    return false
   }
 }

@@ -30,7 +30,7 @@ import type { HostProbe, SignInMethod } from '../shared/ipc'
 import { t } from '../shared/i18n'
 import { isLoopbackHost } from '../shared/browserAddress'
 import { httpsIssue, proxyFetch, type ProxyHeaders } from './proxyHeaders'
-import { askedForClientCertificate, certificateFetch, type ClientCertificate } from './clientCertificates'
+import { askedForClientCertificate, certificateFetch, presentsCertificate, type ClientCertificate } from './clientCertificates'
 import { accessDeniedMessage, connectionFailureKind, connectionFailureMessage, troubleshootingTopic } from './connectionFailure'
 
 export type Fetch = typeof fetch
@@ -62,6 +62,19 @@ export class AuthError extends Error {
   /** The dashboard says we're signed out: the cookies or token stopped working. */
   get signedOut(): boolean {
     return this.status === 401 || this.status === 403
+  }
+}
+
+/**
+ * Whether an address typed in Connection Setup is the saved host's own host
+ * and port, over HTTPS: only then does the probe present the saved client
+ * certificate, which is never presented to another server.
+ */
+export function sameCertificateAddress(typed: string, saved: string): boolean {
+  try {
+    return presentsCertificate(normalizeBaseUrl(typed), saved)
+  } catch {
+    return false
   }
 }
 

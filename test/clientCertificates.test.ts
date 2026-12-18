@@ -11,6 +11,7 @@ import {
   certificateFetch,
   certificateSocketOptions,
   checkClientCertificate,
+  leafFirst,
   presentsCertificate,
   readClientCertificate,
   secureOptions,
@@ -20,7 +21,7 @@ import {
 import { connectionFailureKind, troubleshootingTopic } from '../src/main/connectionFailure'
 import { Connection } from '../src/main/connection'
 import { createHostList } from '../src/main/hosts'
-import type { Fetch } from '../src/main/auth'
+import { sameCertificateAddress, type Fetch } from '../src/main/auth'
 import type { WebSocketLike } from '../src/vendor/hermes-shared/json-rpc-gateway'
 
 /** Test certificates made here with openssl, so no key is kept in the repository. */
@@ -132,6 +133,27 @@ describe.skipIf(!hasOpenssl)('client certificates (mTLS)', () => {
       const again = checkClientCertificate(read.certificate)
       expect(again).toBeTruthy()
       for (const certificate of [read.certificate, again!]) expect(() => tls.createSecureContext(secureOptions(certificate))).not.toThrow()
+    })
+
+    it('lets the probe reuse a saved certificate only on the saved host and port, over HTTPS', () => {
+      const saved = 'https://hermes.example:8443'
+      expect(sameCertificateAddress('https://hermes.example:8443/', saved)).toBe(true)
+      expect(sameCertificateAddress('HERMES.example:8443', saved)).toBe(true)
+      expect(sameCertificateAddress('https://hermes.example', saved)).toBe(false)
+      expect(sameCertificateAddress('https://other.example:8443', saved)).toBe(false)
+      expect(sameCertificateAddress('http://hermes.example:8443', saved)).toBe(false)
+      expect(sameCertificateAddress('not a url', saved)).toBe(false)
+    })
+
+    it('puts the leaf first by issuer when the key can’t say', () => {
+      const ordered = leafFirst([certs.ca, certs.clientCert], 'not a key')
+      expect(ordered[0]).toBe(certs.clientCert)
+      expect(leafFirst([certs.clientCert, certs.ca], 'not a key')[0]).toBe(certs.clientCert)
+    })
+
+    it('puts the leaf first when the CA and the key come in any order', () => {
+      const read = readClientCertificate([file('ca.crt', certs.ca), file('client.crt', certs.clientCert), file('client.key', certs.encryptedKey)], 'keypass')
+      expect(read).toMatchObject({ ok: true, certificate: { subject: 'Eric’s laptop' } })
     })
 
     it('puts the leaf first when the CA comes before it', () => {

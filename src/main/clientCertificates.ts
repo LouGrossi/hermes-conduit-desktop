@@ -272,7 +272,7 @@ export function askedForClientCertificate(url: string, certificate?: ClientCerti
  * otherwise present the CA. When the key can't be read here, the one that
  * issued none of the others goes first.
  */
-function leafFirst(certs: string[], key: string, passphrase?: string): string[] {
+export function leafFirst(certs: string[], key: string, passphrase?: string): string[] {
   if (certs.length < 2) return certs
   let parsed: X509Certificate[]
   try {
@@ -287,6 +287,7 @@ function leafFirst(certs: string[], key: string, passphrase?: string): string[] 
   } catch {
     // An unreadable key fails in describe() with its own reason.
   }
+  // x.checkIssued(y) is whether y issued x: the leaf is the one that issued none of the others.
   if (leaf < 0) leaf = parsed.findIndex(cert => !parsed.some(other => other !== cert && other.checkIssued(cert)))
   return leaf <= 0 ? certs : [certs[leaf], ...certs.filter((_, i) => i !== leaf)]
 }
