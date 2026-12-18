@@ -137,17 +137,18 @@ export function liveDictation(options: {
     }
   }
   const stopListening = bridge.onLive(handle)
-  void bridge.liveOpen(TRANSCRIBE_SOCKET_PATH, dashboardProfileQuery(options.profile)).then(
-    opened => {
-      if (!opened.ok) return finish(null)
+  // A bridge that can't open it (the website demo's answers nothing) leaves the recording to the upload.
+  Promise.resolve()
+    .then(() => bridge.liveOpen(TRANSCRIBE_SOCKET_PATH, dashboardProfileQuery(options.profile)))
+    .then(opened => {
+      if (!opened?.ok) return finish(null)
       if (done) return bridge.liveClose(opened.id)
       id = opened.id
       const pending = early
       early = []
       for (const event of pending) handle(event)
-    },
-    () => finish(null)
-  )
+    })
+    .catch(() => finish(null))
   return {
     push(samples) {
       if (done || ending || !samples.length) return
