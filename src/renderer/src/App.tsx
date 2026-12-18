@@ -5774,7 +5774,7 @@ function Settings({
             </dd>
             <dt data-setting="voice.dictationWords">{t('Dictation')}</dt>
             <dd>
-              <DictationWordsSettings host={status.phase === 'open' ? status.url : undefined} />
+              <DictationWordsSettings host={status.url || undefined} />
             </dd>
             {status.url ? (
               <>
