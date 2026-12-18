@@ -66,11 +66,16 @@ export function readOnChanges(
     if (timer) return
     timer = setTimeout(fire, Math.max(wait, due() - now()))
   }
+  // Back in front, a change left unread reads now, whenever the last read was.
   const onFront = () => {
     if (!pending || away()) return
     if (timer) clearTimeout(timer)
-    timer = null
-    schedule(0)
+    timer = setTimeout(() => {
+      timer = null
+      pending = false
+      last = now()
+      read()
+    }, 0)
   }
   doc.addEventListener('visibilitychange', onFront)
   win.addEventListener('focus', onFront)
