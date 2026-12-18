@@ -229,6 +229,13 @@ export class HermesCloud {
     const attempt = new AbortController()
     this.signInAttempt = attempt
     const epoch = ++this.epoch
+    // The code goes to the same token endpoint: a wait it asked for holds it, before any browser opens.
+    try {
+      this.waitOutPortalLimit()
+    } catch (error) {
+      if (this.signInAttempt === attempt) this.signInAttempt = null
+      throw error
+    }
     const verifier = randomBytes(32).toString('base64url')
     const challenge = createHash('sha256').update(verifier, 'ascii').digest('base64url')
     const state = randomBytes(32).toString('base64url')
@@ -247,6 +254,7 @@ export class HermesCloud {
       )
     } catch (error) {
       if (error instanceof CloudError) throw error
+      if (error instanceof PortalHttpError && (error.status === 429 || error.code === 'slow_down')) throw this.portalLimited(error, epoch)
       if (error instanceof PortalHttpError) throw new CloudError(t('Hermes Cloud didn’t finish the sign-in (HTTP {status}). Try again.', { status: error.status }), 'failed')
       throw new CloudError((error as Error).message, 'failed')
     } finally {
@@ -300,7 +308,7 @@ export class HermesCloud {
           if (current.tokens?.refresh_token === spent) this.write({ ...current, tokens: undefined })
           return null
         }
-        if (error instanceof PortalHttpError && (error.status === 429 || error.code === 'slow_down')) throw this.portalLimited(error)
+        if (error instanceof PortalHttpError && (error.status === 429 || error.code === 'slow_down')) throw this.portalLimited(error, epoch)
         throw this.failure(error)
       } finally {
         this.refreshing = null
@@ -401,6 +409,8 @@ export class HermesCloud {
     }
     let subject = await this.accessToken()
     if (!subject) throw this.endedSince(epoch)
+    // A wait another request took while this one read the list holds it too.
+    this.waitOutPortalLimit()
     for (let attempt = 0; ; attempt++) {
       try {
         const body = await this.post({
@@ -421,7 +431,7 @@ export class HermesCloud {
         }
       } catch (error) {
         if (!(error instanceof PortalHttpError)) throw this.failure(error)
-        if (error.status === 429 || error.code === 'slow_down') throw this.portalLimited(error)
+        if (error.status === 429 || error.code === 'slow_down') throw this.portalLimited(error, epoch)
         if (error.code === 'invalid_target') throw this.accessLost()
         if ((error.code === 'invalid_grant' || error.status === 401) && attempt === 0) {
           const renewed = await this.accessToken(true, subject)
@@ -444,8 +454,12 @@ export class HermesCloud {
     if (wait > 0) throw new CloudError(t('Hermes Cloud asked Conduit to wait {seconds} s before connecting again.', { seconds: wait }), 'busy', wait)
   }
 
-  /** A 429 or `slow_down` from the token endpoint, on either exchange: its Retry-After is kept for both. */
-  private portalLimited(error: PortalHttpError): CloudError {
+  /**
+   * A 429 or `slow_down` from the token endpoint, on either exchange: its Retry-After is kept for both. One for a
+   * request sent before a sign-out or sign-in is nobody's: cancelled, and no wait is kept.
+   */
+  private portalLimited(error: PortalHttpError, epoch: number): CloudError {
+    if (epoch !== this.epoch) return new CloudError(t('Sign-in was cancelled.'), 'failed')
     const seconds = retrySeconds(error.retryAfter, this.nowMs())
     this.exchangeNotBefore = this.nowMs() + seconds * 1000
     return new CloudError(t('Hermes Cloud asked Conduit to wait {seconds} s before connecting again.', { seconds }), 'busy', seconds)
