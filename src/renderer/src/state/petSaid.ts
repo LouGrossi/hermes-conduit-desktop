@@ -59,7 +59,14 @@ const unsupported = new Set<string>()
  * read through its kept connection) are saying through their pets now, by petOutKey: read every PET_SAID_MS while
  * `active` and the window shows.
  */
-export function usePetSaid(host: string, profiles: readonly string[], active: boolean, far = false): ReadonlyMap<string, PetSaid> {
+export function usePetSaid(
+  host: string,
+  profiles: readonly string[],
+  active: boolean,
+  far = false,
+  /** Read on while the window is hidden: a pet out on the desktop still shows its bot's lines then. */
+  hiddenToo = false
+): ReadonlyMap<string, PetSaid> {
   // Each dashboard's lines are its own, even for a bot of the same name: lines read on another are never returned.
   const [said, setSaid] = useState<{ on: string; lines: ReadonlyMap<string, PetSaid> }>(() => ({ on: host, lines: new Map() }))
   const key = petSaidAsks(profiles)
@@ -88,7 +95,7 @@ export function usePetSaid(host: string, profiles: readonly string[], active: bo
     const read = async () => {
       if (reading) return
       reading = true
-      if (!document.hidden && !unsupported.has(host)) {
+      if ((!document.hidden || hiddenToo) && !unsupported.has(host)) {
         const asked = key.split('\n').map(row => row.split('\t') as [string, string])
         const names = asked.map(([k]) => k)
         const answers = await Promise.all(
@@ -138,7 +145,7 @@ export function usePetSaid(host: string, profiles: readonly string[], active: bo
       window.clearTimeout(timer)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [active, key, host, far])
+  }, [active, key, host, far, hiddenToo])
   return said.on === host ? said.lines : NO_LINES
 }
 
