@@ -25,14 +25,17 @@ import type { ConnectionStatus, GatewayEventMessage, KeptHost, KeptHostState, Pe
  */
 export const MAX_KEPT = 11
 /** What the window may ask a kept host over its socket. */
-export const KEPT_RPC_METHODS: readonly string[] = ['profiles.list', 'profiles.get_asset', 'groups.list', 'model.options', 'pet.info.meta', 'pet.info', 'setup.runtime_check', 'session.active_list']
+export const KEPT_RPC_METHODS: readonly string[] = ['profiles.list', 'profiles.get_asset', 'groups.list', 'model.options', 'pet.info.meta', 'pet.info', 'setup.runtime_check', 'session.active_list', 'groups.capabilities']
 /**
  * The changes a kept socket takes: a bot's look in Hermes' `ui_meta['hermes-bots']` and nothing
  * else in that call, so a category filed or renamed on the combined Bots grid reaches another
  * dashboard's bots without a switch, as the phone writes them; and New Bot made there in place
- * (the phone's BotEditorSheet, no switch): the profile itself and its picture.
+ * (the phone's BotEditorSheet, no switch): the profile itself and its picture; and a room it hosts
+ * deleted from its row in the bots list (`groups.disband`, the room's id and nothing else).
  */
 export function keptRpcWritable(method: string, params: Record<string, unknown>): boolean {
+  // Delete Group Chat from another dashboard's room row, with no switch (#3280's audit): that room alone.
+  if (method === 'groups.disband') return typeof params.room_id === 'string' && !!params.room_id && Object.keys(params).every(key => key === 'room_id')
   if (method === 'profiles.create') return typeof params.name === 'string' && !!params.name
   if (method === 'profiles.set_asset')
     return typeof params.name === 'string' && params.asset === 'avatar' && Object.keys(params).every(key => key === 'name' || key === 'asset' || key === 'data')
@@ -50,10 +53,11 @@ export function keptRpcWritable(method: string, params: Record<string, unknown>)
  * and whose own data a page opened from it saves (Eric, 2026-12-08: the list reaches every combined
  * dashboard), its Inbox feeds, which the Inbox creates, changes, deletes and marks read in place (Eric,
  * 2026-12-11: feeds reach every combined dashboard), a new bot's Conduit plugin, which New Bot turns on
- * when it makes the bot there in place, and a chat's pin flag, synced pinned order (`keptPinWritable`, issue 1427) or synced chat categories
+ * when it makes the bot there in place, Control from Hermes' answers to its ticked bots (`/pc/result`, `/pc/ask`,
+ * `/pc/stop`, `/pc/computer`), which ask from every combined dashboard with no switch (#3280's audit), and a chat's pin flag, synced pinned order (`keptPinWritable`, issue 1427) or synced chat categories
  * (issue 3899).
  */
-export const KEPT_WRITE_PATHS: readonly string[] = ['/api/cron/jobs', '/api/plugins/kanban/', '/api/plugins/conduit_push/self/update', '/api/plugins/conduit_push/pages/', '/api/plugins/conduit_push/feeds', '/api/plugins/conduit_push/profiles/plugin']
+export const KEPT_WRITE_PATHS: readonly string[] = ['/api/cron/jobs', '/api/plugins/kanban/', '/api/plugins/conduit_push/self/update', '/api/plugins/conduit_push/pages/', '/api/plugins/conduit_push/feeds', '/api/plugins/conduit_push/profiles/plugin', '/api/plugins/conduit_push/pc/']
 const KEPT_WRITE_METHODS: readonly string[] = ['POST', 'PUT', 'PATCH', 'DELETE']
 const KEPT_PIN_SESSION_KEYS = new Set(['pinned', 'profile', 'request_id', 'expected_revision', 'expected_generation'])
 const KEPT_PIN_PREFS_KEYS = new Set(['installation_id', 'device', 'changes'])

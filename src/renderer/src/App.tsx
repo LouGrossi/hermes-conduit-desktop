@@ -237,6 +237,8 @@ import {
   useKeptBots,
   useKeptWork,
   useKeptRooms,
+  useKeptCanDisband,
+  dropKeptRoom,
   keptChatsRead,
   dropKeptCopy,
   combinedRooms,
@@ -323,7 +325,7 @@ import { ThisComputerSetting } from './components/ThisComputerSetting'
 import { StudioSetting } from './components/StudioSetting'
 import { WorkbenchSetting } from './components/WorkbenchSetting'
 import { SharedBrowserSetting } from './components/SharedBrowserSetting'
-import { usePcControl, usePcControlState } from './state/pcControl'
+import { FarPcControl, farPcBots, usePcControl, usePcControlState } from './state/pcControl'
 import { HideDockSetting } from './components/HideDockSetting'
 import { GraphicsSetting } from './components/GraphicsSetting'
 import { AttachmentLimitSetting } from './components/AttachmentLimitSetting'
@@ -3116,6 +3118,7 @@ function Shell({
   const hasOtherBots = otherBots.length > 0
   // ...and their group chats: each room once, under the host you talk in it from (Eric, 2026-11-20).
   const keptRooms = useKeptRooms(keptHosts, botsListShown)
+  const keptCanDisband = useKeptCanDisband(keptHosts, botsListShown)
   // combinedRooms reads each kept host's room order from storage, which useKeptRooms saves on each read and then
   // answers a new Map: keptRooms changing is what draws a host's newly synced order (desktop#248).
   const groupChats = useMemo(
@@ -3805,6 +3808,42 @@ function Shell({
   // Control from Hermes: allowed bots' actions run on this computer.
   const pcState = usePcControlState()
   usePcControl(connected, status.url ?? '', status.url ? hostName(status.url) : '', roster.bots ?? [], pcState)
+  // Another combined dashboard's ticked bots ask too, through its kept connection, with no switch (#3280's audit).
+  const farPcHosts = useMemo(
+    () =>
+      keptHosts
+        .filter(h => h.state === 'live' && h.url !== status.url)
+        .map(h => ({ host: h.url, bots: farPcBots(pcState, h.url, otherBots.filter(o => o.host === h.url).map(o => o.bot)) }))
+        .filter(h => h.bots.length),
+    [keptHosts, status.url, pcState, otherBots]
+  )
+  // Every other live combined host's pins, listed beside this one's (each kept on this computer per host, as the
+  // phone lists its other combined dashboards'), opened docked on their host with no switch. Read whether or not
+  // the sheet is open, so Chats offers the sheet when only another host has pins.
+  const [farPinsRevision, setFarPinsRevision] = useState(0)
+  const farPins = useMemo(
+    () => keptHosts.filter(h => h.state === 'live' && h.url !== status.url).flatMap(h => loadPins(h.url).map(pin => ({ ...pin, host: h.url }))),
+    // farPinsRevision: a far pin unpinned or labelled reads its host's again; pinSheet: opening the sheet reads them
+    // afresh, for a pin made in that host's own window meanwhile.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [pinSheet, keptHosts, status.url, farPinsRevision]
+  )
+  const changeFarPins = (host: string, change: (current: PinnedReply[]) => PinnedReply[]) => {
+    savePins(host, change(loadPins(host)))
+    setFarPinsRevision(n => n + 1)
+  }
+  const farPinRow = (pin: PinnedReply) =>
+    otherChats.find(r => r.host === pin.host && r.id === pin.chat && (r.profile ?? 'default').toLowerCase() === pin.profile.toLowerCase())
+  const farPinChatTitle = (pin: PinnedReply) => cleanTitle(farPinRow(pin)?.title ?? '') || pin.chatTitle || t('Chat')
+  const shownPinTitle = (pin: PinnedReply) => (pin.host ? `${farPinChatTitle(pin)} · ${hostName(pin.host)}` : pinChatTitle(pin))
+  const openShownPin = (pin: PinnedReply) => {
+    if (!pin.host) return openPin(pin)
+    setPinSheet(null)
+    // Its listed row when Chats has it (its lineage kept), opened docked at the chat's end: a docked chat takes no
+    // reply to scroll to.
+    const listed = farPinRow(pin)
+    openOtherChat(listed ?? { host: pin.host, id: pin.chat, title: farPinChatTitle(pin), profile: pin.profile === 'default' ? undefined : pin.profile, pinned: false })
+  }
   const ring = rings.ringing.at(-1)
   // The wake phrase: heard offline while Conduit is connected and showing, never during a call or a ring.
   const [wakeRevision, setWakeRevision] = useState(0)
@@ -4133,6 +4172,16 @@ function Shell({
     copies: groupChats.copies,
     otherRoomsBefore: groupChats.before,
     otherRoomsAfter: groupChats.after,
+    otherRoomDisband: keptCanDisband.size
+      ? {
+          hosts: keptCanDisband,
+          warning: async (host: string, room: Room) => disbandWarning(room.members, await readRoomChatsKept(host)),
+          run: async (host: string, room: Room) => {
+            await keptGateway(host).rpc('groups.disband', { room_id: room.roomId })
+            dropKeptRoom(host, room.roomId)
+          }
+        }
+      : undefined,
     onOpenOtherRoom: openOtherRoom,
     copiesWaiting: copiesWaiting,
     onOpenCopy: copy => {
@@ -4155,6 +4204,7 @@ function Shell({
 
   return (
     <GlowContext.Provider value={glowOf}>
+      {farPcHosts.map(h => <FarPcControl key={h.host} host={h.host} hostName={hostName(h.host)} bots={h.bots} state={pcState} />)}
       {/* The chat a call belongs to, kept live while another chat or section is on screen. */}
       {callTarget && !callTargetSelected ? (
         <CallChatBridge
@@ -4361,7 +4411,7 @@ function Shell({
                   projects={projectFilter}
                   onNeedsYou={waiting.available || otherWaiting.length ? () => setSection('needs') : undefined}
                   searchScope={markHost}
-                  onPinnedReplies={pins.length ? () => setPinSheet({ scope: 'all' }) : undefined}
+                  onPinnedReplies={pins.length || farPins.length ? () => setPinSheet({ scope: 'all' }) : undefined}
                   moveTargets={moveTargets}
                   onMove={moveToProject}
                   otherRows={otherChats}
@@ -4501,14 +4551,22 @@ function Shell({
               <PanelPresence edge="pop">
                 {pinSheet ? (
                   <PinnedRepliesSheet
-                    pins={pins}
+                    pins={farPins.length ? [...pins, ...farPins] : pins}
                     open={{ profile: selected.profile, chat: pinChat }}
                     initialScope={pinSheet.scope}
                     editing={pinSheet.editing}
-                    chatTitle={pinChatTitle}
-                    onOpen={openPin}
-                    onUnpin={pin => updatePins(current => current.filter(p => p.id !== pin.id))}
-                    onLabel={(pin, label) => updatePins(current => current.map(p => (p.id === pin.id ? { ...p, label } : p)))}
+                    chatTitle={shownPinTitle}
+                    onOpen={openShownPin}
+                    onUnpin={pin => {
+                      const change = (current: PinnedReply[]) => current.filter(p => p.id !== pin.id)
+                      if (pin.host) changeFarPins(pin.host, change)
+                      else updatePins(change)
+                    }}
+                    onLabel={(pin, label) => {
+                      const change = (current: PinnedReply[]) => current.map(p => (p.id === pin.id ? { ...p, label } : p))
+                      if (pin.host) changeFarPins(pin.host, change)
+                      else updatePins(change)
+                    }}
                     onClose={() => setPinSheet(null)}
                   />
                 ) : null}
