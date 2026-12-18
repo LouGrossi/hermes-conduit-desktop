@@ -208,10 +208,16 @@ export class HermesCloud {
   /** The agents this sign-in reaches; nothing when signed out. */
   async status(): Promise<CloudStatus> {
     if (!this.signedIn) return { signedIn: false }
+    const epoch = this.epoch
     try {
-      return { signedIn: true, ...(await this.listAgents()) }
+      const listing = await this.listAgents()
+      // A sign-out or sign-in while the list was out makes it another account's (or nobody's): not shown.
+      if (epoch !== this.epoch) return { signedIn: this.signedIn }
+      return { signedIn: true, ...listing }
     } catch (error) {
       if (error instanceof CloudError && error.kind === 'signIn') return { signedIn: false }
+      // Nor is a list that failed after one (phone issue 4850): no error under the signed-out panel.
+      if (epoch !== this.epoch) return { signedIn: this.signedIn }
       throw error
     }
   }
@@ -276,6 +282,8 @@ export class HermesCloud {
       return null
     }
     if (this.refreshing) return this.refreshing
+    // The portal's token endpoint is one: a wait it asked for holds the refresh too (phone issue 4849).
+    this.waitOutPortalLimit()
     const epoch = this.epoch
     const spent = tokens.refresh_token
     this.refreshing = (async () => {
@@ -292,6 +300,7 @@ export class HermesCloud {
           if (current.tokens?.refresh_token === spent) this.write({ ...current, tokens: undefined })
           return null
         }
+        if (error instanceof PortalHttpError && (error.status === 429 || error.code === 'slow_down')) throw this.portalLimited(error)
         throw this.failure(error)
       } finally {
         this.refreshing = null
@@ -379,8 +388,7 @@ export class HermesCloud {
   async agentGrant(agent: string, url: string): Promise<OidcGrant> {
     const address = agentAddress(url)
     if (!address) throw new CloudError(t('Hermes Cloud dashboards are reached over HTTPS.'), 'access')
-    const wait = Math.ceil((this.exchangeNotBefore - this.nowMs()) / 1000)
-    if (wait > 0) throw new CloudError(t('Hermes Cloud asked Conduit to wait {seconds} s before connecting again.', { seconds: wait }), 'busy', wait)
+    this.waitOutPortalLimit()
     const epoch = this.epoch
     try {
       if ((await this.boundAgent(address)) !== agent) {
@@ -413,11 +421,7 @@ export class HermesCloud {
         }
       } catch (error) {
         if (!(error instanceof PortalHttpError)) throw this.failure(error)
-        if (error.status === 429 || error.code === 'slow_down') {
-          const seconds = retrySeconds(error.retryAfter, this.nowMs())
-          this.exchangeNotBefore = this.nowMs() + seconds * 1000
-          throw new CloudError(t('Hermes Cloud asked Conduit to wait {seconds} s before connecting again.', { seconds }), 'busy', seconds)
-        }
+        if (error.status === 429 || error.code === 'slow_down') throw this.portalLimited(error)
         if (error.code === 'invalid_target') throw this.accessLost()
         if ((error.code === 'invalid_grant' || error.status === 401) && attempt === 0) {
           const renewed = await this.accessToken(true, subject)
@@ -432,6 +436,19 @@ export class HermesCloud {
         throw this.failure(error)
       }
     }
+  }
+
+  /** A wait the portal asked for that hasn't run out yet. */
+  private waitOutPortalLimit(): void {
+    const wait = Math.ceil((this.exchangeNotBefore - this.nowMs()) / 1000)
+    if (wait > 0) throw new CloudError(t('Hermes Cloud asked Conduit to wait {seconds} s before connecting again.', { seconds: wait }), 'busy', wait)
+  }
+
+  /** A 429 or `slow_down` from the token endpoint, on either exchange: its Retry-After is kept for both. */
+  private portalLimited(error: PortalHttpError): CloudError {
+    const seconds = retrySeconds(error.retryAfter, this.nowMs())
+    this.exchangeNotBefore = this.nowMs() + seconds * 1000
+    return new CloudError(t('Hermes Cloud asked Conduit to wait {seconds} s before connecting again.', { seconds }), 'busy', seconds)
   }
 
   private accessLost(): CloudError {

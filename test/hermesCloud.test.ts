@@ -202,6 +202,44 @@ describe('Hermes Cloud', () => {
     expect(state()?.tokens).toBeUndefined()
     expect(cloud.signedIn).toBe(false)
   })
+
+  it('waits out a 429 on the portal refresh and keeps the wait for the refresh and the exchange (phone issue 4849)', async () => {
+    const { storage, state } = memoryStorage(signedIn({ expires_at: 1 }, { [AGENT_URL]: { agent: 'agent-1', at: Date.now() } }))
+    const { fetchImpl, sent } = portal(entry =>
+      entry.body?.grant_type === 'refresh_token' ? json({ error: 'slow_down' }, 429, { 'Retry-After': '30' }) : undefined
+    )
+    const cloud = new HermesCloud({ fetch: fetchImpl, storage, portal: PORTAL })
+    await expect(cloud.agentGrant('agent-1', AGENT_URL)).rejects.toMatchObject({ kind: 'busy', retryIn: 30 })
+    // A wait keeps the sign-in.
+    expect(state()?.tokens?.refresh_token).toBe('portal-refresh')
+    const before = sent.length
+    await expect(cloud.agentGrant('agent-1', AGENT_URL)).rejects.toMatchObject({ kind: 'busy' })
+    await expect(cloud.status()).rejects.toMatchObject({ kind: 'busy' })
+    expect(sent.length).toBe(before)
+  })
+
+  it('shows nothing for a list that fails after a sign-out (phone issue 4850)', async () => {
+    const { storage } = memoryStorage(signedIn())
+    let cloud!: HermesCloud
+    const { fetchImpl } = portal(entry => {
+      if (entry.path !== '/api/agents') return undefined
+      cloud.signOut()
+      return json({ error: 'busy' }, 503)
+    })
+    cloud = new HermesCloud({ fetch: fetchImpl, storage, portal: PORTAL })
+    expect(await cloud.status()).toEqual({ signedIn: false })
+  })
+
+  it('shows no list that answers after a sign-out (phone issue 4850)', async () => {
+    const { storage } = memoryStorage(signedIn())
+    let cloud!: HermesCloud
+    const { fetchImpl } = portal(entry => {
+      if (entry.path === '/api/agents') cloud.signOut()
+      return undefined
+    })
+    cloud = new HermesCloud({ fetch: fetchImpl, storage, portal: PORTAL })
+    expect(await cloud.status()).toEqual({ signedIn: false })
+  })
 })
 
 describe('a Hermes Cloud agent as a dashboard', () => {
