@@ -29,9 +29,9 @@ export function DocumentEditor({
     const open = field.current
     if (!open) return
     const next = formatDocument(draft, open.selectionStart, open.selectionEnd, kind)
+    // Nothing to change (a line already marked): the selection stays as it was.
     if (next.text === draft) {
       open.focus()
-      open.setSelectionRange(next.start, next.end)
       return
     }
     selection.current = next
@@ -59,9 +59,19 @@ export function DocumentEditor({
           ref={field}
           aria-label={name}
           value={draft}
+          spellCheck={false}
           autoFocus
           onChange={e => onChange(e.currentTarget.value)}
           onKeyDown={e => {
+            if (e.key === 'Tab' && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && !e.nativeEvent.isComposing) {
+              // Two spaces, as the Folder's plain editor indents (a nested list item).
+              e.preventDefault()
+              const el = e.currentTarget
+              const at = el.selectionStart
+              selection.current = { start: at + 2, end: at + 2 }
+              onChange(draft.slice(0, at) + '  ' + draft.slice(el.selectionEnd))
+              return
+            }
             if (!(e.metaKey || e.ctrlKey) || e.altKey || e.nativeEvent.isComposing) return
             switch (e.key.toLowerCase()) {
               case 's':

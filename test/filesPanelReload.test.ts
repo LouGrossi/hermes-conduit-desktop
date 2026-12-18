@@ -212,6 +212,25 @@ describe('a file open in the Folder shows what the host has now', () => {
     await settle()
     expect(host.querySelector<HTMLTextAreaElement>('.document-editor textarea')!.value).toBe('**version** 1')
     expect(host.querySelector('.document-editor-preview strong')?.textContent).toBe('version')
+
+    // A line already in a list stays as it is, and so does the selection.
+    const field = host.querySelector<HTMLTextAreaElement>('.document-editor textarea')!
+    const list = [...host.querySelectorAll<HTMLButtonElement>('.document-editor-format button')].find(b => b.textContent === 'Bulleted list')!
+    act(() => list.click())
+    await settle()
+    field.setSelectionRange(field.value.length, field.value.length)
+    act(() => list.click())
+    expect(field.value).toBe('- **version** 1')
+    expect([field.selectionStart, field.selectionEnd]).toEqual([field.value.length, field.value.length])
+
+    // Tab indents by two spaces rather than leaving the editor.
+    field.setSelectionRange(0, 0)
+    act(() => {
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }))
+    })
+    await settle()
+    expect(host.querySelector<HTMLTextAreaElement>('.document-editor textarea')!.value).toBe('  - **version** 1')
+    expect(host.querySelector('.document-editor textarea')!.getAttribute('spellcheck')).toBe('false')
     act(() => root.unmount())
   })
 
