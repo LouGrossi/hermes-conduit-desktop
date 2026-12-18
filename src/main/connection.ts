@@ -317,7 +317,6 @@ export class Connection {
   private readonly setTimer: (fn: () => void, ms: number) => unknown
   private readonly newOidc = new WeakSet<SavedConnection>()
   private browserSignIn: AbortController | null = null
-  /** A Hermes Cloud agent's grant is being minted for a sign-in (trySignIn), which Use a Different Address cancels. */
   /** The typed-address Hermes Cloud sign-in in flight, cancellable until it commits, as a browser one is. */
   private cloudSignIn: object | null = null
   /** A host the sign-in window just signed in to, dialing and not saved yet: cancelling the sign-in lets it go. */
