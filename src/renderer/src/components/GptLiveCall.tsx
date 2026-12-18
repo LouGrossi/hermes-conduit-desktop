@@ -388,7 +388,7 @@ export function GptLiveCall({
     }, SEND_STALL_MS)
     void reportGptLiveAdmission(
       () => live.current.onSay(next.request), current,
-      () => append(SENT_TO_CHAT, 'speakable', next.id), unconfirmed
+      () => append(SENT_TO_CHAT, 'commentary', next.id), unconfirmed
     )
   }
 
@@ -520,7 +520,7 @@ export function GptLiveCall({
         if (ended.current) return
         if (result.status === 'started' && result.job_id) {
           jobDelegations.current.set(result.job_id, id)
-          append(JOB_STARTED, 'speakable', id)
+          append(JOB_STARTED, 'commentary', id)
         } else append(`[${result.error ?? 'The job could not start.'}]`, 'speakable', id)
       })
       return

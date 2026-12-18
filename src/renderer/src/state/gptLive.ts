@@ -12,7 +12,7 @@ import { DELEGATED_ASK_FIRST_RULE, askFirstInstructions, liveAsksFirst } from '.
 import { t } from '../../../shared/i18n'
 import { DELEGATED_REQUESTS_RULE } from './liveRequests'
 import { DELEGATED_FIND_CHAT_RULE } from './chatFinder'
-import { DELEGATED_JOBS_RULE, DELEGATED_JOB_FOLLOW_UPS } from './voiceJobs'
+import { DELEGATED_JOBS_RULE, DELEGATED_JOB_FOLLOW_UPS, STARTED_SAY } from './voiceJobs'
 import { CALL_ME_RULE } from './callbacks'
 import { namingFiles } from './media'
 import { phoneContextBlock } from './phoneReads'
@@ -531,10 +531,10 @@ const fenced = (reply: string) => {
 
 /**
  * Sent on a delegation once Hermes takes it. The notes the voice may repeat name no worker: to the
- * user the voice and Hermes are one assistant (hermes-conduit issue 4846).
+ * user the voice and Hermes are one assistant (hermes-conduit issue 4846). It may wait behind the chat's
+ * current turn, so it never says the work started (desktop issue 2041).
  */
-export const SENT_TO_CHAT =
-  "[Sent as the chat's next message: tell the user in a few words that it's on its way. The reply follows on this delegation; don't guess it.]"
+export const SENT_TO_CHAT = `[Sent as the chat's next message; it runs once any turn already running there is done. ${STARTED_SAY} The reply follows on this delegation; don't guess it.]`
 export const GPT_LIVE_UNCONFIRMED =
   '[Conduit could not confirm that this request started. Tell the user that clearly; do not claim completion or resend it.]'
 
