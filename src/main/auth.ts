@@ -66,11 +66,6 @@ export class AuthError extends Error {
 }
 
 /**
- * Turns what someone typed into a dashboard base address: a scheme (http for
- * this machine and private addresses, IPv6 ones included, https otherwise), no trailing slash,
- * query or fragment. A path prefix (a reverse proxy's `/hermes`) is kept.
- */
-/**
  * Whether an address typed in Connection Setup is the saved host's own host
  * and port, over HTTPS: only then does the probe present the saved client
  * certificate, which is never presented to another server.
@@ -83,6 +78,11 @@ export function sameCertificateAddress(typed: string, saved: string): boolean {
   }
 }
 
+/**
+ * Turns what someone typed into a dashboard base address: a scheme (http for
+ * this machine and private addresses, IPv6 ones included, https otherwise), no trailing slash,
+ * query or fragment. A path prefix (a reverse proxy's `/hermes`) is kept.
+ */
 export function normalizeBaseUrl(input: string): string {
   let text = input.trim()
   if (!text) throw new AuthError(t('Enter your dashboard address.'))

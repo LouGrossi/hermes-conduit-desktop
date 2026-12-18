@@ -11,6 +11,7 @@ import {
   certificateFetch,
   certificateSocketOptions,
   checkClientCertificate,
+  leafFirst,
   presentsCertificate,
   readClientCertificate,
   secureOptions,
@@ -142,6 +143,12 @@ describe.skipIf(!hasOpenssl)('client certificates (mTLS)', () => {
       expect(sameCertificateAddress('https://other.example:8443', saved)).toBe(false)
       expect(sameCertificateAddress('http://hermes.example:8443', saved)).toBe(false)
       expect(sameCertificateAddress('not a url', saved)).toBe(false)
+    })
+
+    it('puts the leaf first by issuer when the key can’t say', () => {
+      const ordered = leafFirst([certs.ca, certs.clientCert], 'not a key')
+      expect(ordered[0]).toBe(certs.clientCert)
+      expect(leafFirst([certs.clientCert, certs.ca], 'not a key')[0]).toBe(certs.clientCert)
     })
 
     it('puts the leaf first when the CA and the key come in any order', () => {
