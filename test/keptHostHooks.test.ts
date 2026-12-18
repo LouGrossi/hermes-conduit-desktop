@@ -235,4 +235,23 @@ describe('Delete Group Chat on another combined dashboard’s rooms (#3280 audit
     expect([...hook.result()]).toEqual([HOST])
     hook.unmount()
   })
+
+  it('asks only a host whose read failed again, and never one whose Hermes has no groups.capabilities', async () => {
+    vi.useFakeTimers()
+    const asked: string[] = []
+    ;(window as unknown as { conduit: { keptRpc: unknown } }).conduit.keptRpc = async (url: string, method: string) => {
+      if (method !== 'groups.capabilities') return { ok: false, error: 'no' }
+      asked.push(url)
+      if (url === HOST) return { ok: false, error: 'down' }
+      return { ok: false, error: 'Method not found: groups.capabilities', code: -32601 }
+    }
+    const two: KeptHost[] = [...live, { url: 'https://other.example', state: 'live' }]
+    const hook = renderHook(({ kept }: { kept: KeptHost[] }) => useKeptCanDisband(kept, true), { kept: two })
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(asked.sort()).toEqual([HOST, 'https://other.example'].sort())
+    asked.length = 0
+    await act(async () => { await vi.advanceTimersByTimeAsync(KEPT_CAPABILITIES_RETRY_MS) })
+    expect(asked).toEqual([HOST])
+    hook.unmount()
+  })
 })
