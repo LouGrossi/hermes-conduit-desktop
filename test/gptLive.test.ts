@@ -355,6 +355,7 @@ describe('the profile voice instructions (hermes-conduit issue 4846)', () => {
   it('go before the language rule, which still ends the briefing', () => {
     expect(withVoiceInstructions('[Rules]\nLanguage: speak German.', '<v>\nX\n</v>')).toBe('[Rules]\n<v>\nX\n</v>\nLanguage: speak German.')
     expect(withVoiceInstructions('[Rules]', ' <v>X</v> ')).toBe('[Rules]\n<v>X</v>')
+    expect(withVoiceInstructions('\nLanguage: speak German.', '<v>X</v>')).toBe('\n<v>X</v>\nLanguage: speak German.')
     expect(withVoiceInstructions('[Rules]', null)).toBe('[Rules]')
   })
 })

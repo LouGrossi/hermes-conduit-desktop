@@ -112,11 +112,11 @@ export interface SessionAnswer {
  * A briefing sent after the start, with the profile's voice instructions the host handed back:
  * before the language rule, which ends every briefing, or at the end of one without it.
  */
-export function withVoiceInstructions(briefing: string, block: string | null): string {
-  if (!block?.trim()) return briefing
-  const at = briefing.lastIndexOf('\nLanguage: ')
-  if (at <= 0) return `${briefing}\n${block.trim()}`
-  return `${briefing.slice(0, at)}\n${block.trim()}${briefing.slice(at)}`
+export function withVoiceInstructions(text: string, block: string | null): string {
+  if (!block?.trim()) return text
+  const at = text.lastIndexOf('\nLanguage: ')
+  if (at < 0) return `${text}\n${block.trim()}`
+  return `${text.slice(0, at)}\n${block.trim()}${text.slice(at)}`
 }
 
 /** The host's answer to the offer; throws with the host's own words, or when it billed another path. */
