@@ -6,7 +6,8 @@
  * through its connection, which open by switching to it.
  */
 import { useEffect, useRef, useState } from 'react'
-import type { HostSummary, KeptHost, KeptHostState } from '../../../shared/ipc'
+import type { HostSummary, KeptHost, KeptHostState, RpcOutcome } from '../../../shared/ipc'
+import { isMissingMethod } from './missingMethod'
 import { t } from '../../../shared/i18n'
 import { badgeLetters } from '../../../shared/hostNames'
 import { WAITING_CHANGED } from './lockAnswer'
@@ -445,21 +446,37 @@ export function useKeptCanDisband(kept: readonly KeptHost[], on: boolean): Reado
     .map(h => h.url)
     .join('\n')
   const [hosts, setHosts] = useState<ReadonlySet<string>>(() => new Set())
-  // A host whose read failed is asked again a little later, keeping what it said last meanwhile.
-  const [retry, setRetry] = useState(0)
+  // A host whose read failed is asked again a little later, alone, keeping what it said last meanwhile; one whose
+  // Hermes has no `groups.capabilities` is answered for good (DeepSeek on #2046).
+  const [retry, setRetry] = useState<{ live: string; urls: readonly string[] } | null>(null)
+  // A retry narrows one read only, the one its timer starts: a host leaving and coming back, or the list shown
+  // again, asks every host afresh (DeepSeek on #2047).
+  const retried = useRef<object | null>(null)
   useEffect(() => {
     if (!on || !live) return
     let stopped = false
     let timer: ReturnType<typeof setTimeout> | undefined
+    const urls = live.split('\n')
+    const narrowed = retry !== null && retry.live === live && retried.current !== retry
+    retried.current = retry
+    const asked = narrowed ? urls.filter(url => retry.urls.includes(url)) : urls
     void Promise.all(
-      live.split('\n').map(async url => {
-        const outcome = await window.conduit.keptRpc(url, 'groups.capabilities', {}).catch(() => ({ ok: false as const }))
-        return { url, read: outcome.ok, can: outcome.ok && roomCapabilities((outcome as { result: unknown }).result).canDisband }
+      asked.map(async url => {
+        const outcome: RpcOutcome = await window.conduit.keptRpc(url, 'groups.capabilities', {}).catch(() => ({ ok: false as const, error: '' }))
+        const final = outcome.ok || isMissingMethod(Object.assign(new Error(outcome.error), { code: outcome.code }))
+        return { url, final, can: outcome.ok && roomCapabilities(outcome.result).canDisband }
       })
     ).then(found => {
       if (stopped) return
-      setHosts(before => new Set(found.filter(f => (f.read ? f.can : before.has(f.url))).map(f => f.url)))
-      if (found.some(f => !f.read)) timer = setTimeout(() => setRetry(n => n + 1), KEPT_CAPABILITIES_RETRY_MS)
+      setHosts(before => {
+        const after = new Set(urls.filter(url => {
+          const f = found.find(r => r.url === url)
+          return f?.final ? f.can : before.has(url)
+        }))
+        return after.size === before.size && [...after].every(url => before.has(url)) ? before : after
+      })
+      const failed = found.filter(f => !f.final).map(f => f.url)
+      if (failed.length) timer = setTimeout(() => setRetry({ live, urls: failed }), KEPT_CAPABILITIES_RETRY_MS)
     })
     return () => {
       stopped = true
