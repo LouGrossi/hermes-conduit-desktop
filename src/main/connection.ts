@@ -318,7 +318,8 @@ export class Connection {
   private readonly newOidc = new WeakSet<SavedConnection>()
   private browserSignIn: AbortController | null = null
   /** A Hermes Cloud agent's grant is being minted for a sign-in (trySignIn), which Use a Different Address cancels. */
-  private cloudSignIn = false
+  /** The typed-address Hermes Cloud sign-in in flight, cancellable until it commits, as a browser one is. */
+  private cloudSignIn: object | null = null
   /** A host the sign-in window just signed in to, dialing and not saved yet: cancelling the sign-in lets it go. */
   private newBrowser: SavedConnection | null = null
   /** One look at whether a sign-in window's cookies still pass, shared by the requests that were refused together. */
@@ -519,8 +520,8 @@ export class Connection {
     if (!this.browserSignIn && !this.cloudSignIn) return
     this.generation++
     this.browserSignIn?.abort()
-    // A Hermes Cloud grant being minted lands on a generation that moved on, and is dropped there.
-    this.cloudSignIn = false
+    // A Hermes Cloud grant being minted, or dialing, lands on a generation that moved on, and is dropped there.
+    this.cloudSignIn = null
     if (this.saved && (this.newOidc.has(this.saved) || this.saved === this.newBrowser)) {
       this.teardown()
       this.saved = null
@@ -617,6 +618,7 @@ export class Connection {
     if (certificate && !url.startsWith('https://')) return { ok: false, error: t('A client certificate is only presented over HTTPS. Enter an https:// server address first.') }
     const saved: SavedConnection = { url, method: request.method, headers: cleaned.headers, ...(certificate ? { certificate } : {}) }
     let browserAttempt: AbortController | null = null
+    let cloudAttempt: object | null = null
     try {
       if (request.method === 'password') {
         const username = request.username?.trim() ?? ''
@@ -639,12 +641,9 @@ export class Connection {
         if (request.cloudAgent) {
           // A Hermes Cloud agent: the portal mints its grant from the Hermes Cloud sign-in, no page of its own.
           if (!this.deps.cloudGrant) throw new Error(t('Hermes Cloud sign-in is unavailable.'))
-          this.cloudSignIn = true
-          try {
-            saved.oidc = await this.deps.cloudGrant(request.cloudAgent, url)
-          } finally {
-            this.cloudSignIn = false
-          }
+          cloudAttempt = {}
+          this.cloudSignIn = cloudAttempt
+          saved.oidc = await this.deps.cloudGrant(request.cloudAgent, url)
           saved.cloudAgent = request.cloudAgent
         } else {
           if (!this.deps.openExternal) throw new Error(t('Browser sign-in is unavailable.'))
@@ -672,11 +671,13 @@ export class Connection {
       }
     } catch (error) {
       if (this.browserSignIn === browserAttempt) this.browserSignIn = null
+      if (cloudAttempt && this.cloudSignIn === cloudAttempt) this.cloudSignIn = null
       if (request.method === 'browser') this.forgetBrowserSession(url, true)
       return { ok: false, error: (error as Error).message }
     }
     if (generation !== this.generation) {
       if (this.browserSignIn === browserAttempt) this.browserSignIn = null
+      if (cloudAttempt && this.cloudSignIn === cloudAttempt) this.cloudSignIn = null
       if (saved.oidc) void revokeOidc(url, saved.oidc, this.fetchFor(saved)).catch(() => {})
       if (this.newBrowser === saved) this.newBrowser = null
       if (saved.method === 'browser') this.forgetBrowserSession(url, true)
@@ -688,6 +689,7 @@ export class Connection {
     this.setStatus({ ...this.identity(), phase: 'connecting' })
     const error = await this.dial(generation)
     if (this.browserSignIn === browserAttempt) this.browserSignIn = null
+    if (cloudAttempt && this.cloudSignIn === cloudAttempt) this.cloudSignIn = null
     if (this.newBrowser === saved) this.newBrowser = null
     if (generation !== this.generation) {
       if (saved.oidc) void revokeOidc(url, saved.oidc, this.fetchFor(saved)).catch(() => {})

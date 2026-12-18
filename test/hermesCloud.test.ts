@@ -277,4 +277,38 @@ describe('a Hermes Cloud agent as a dashboard', () => {
     expect(result.ok).toBe(false)
     expect(store.get?.(AGENT_URL) ?? undefined).toBeUndefined()
   })
+
+  it('drops a Cloud sign-in cancelled after the grant lands, while it is still dialing', async () => {
+    const store = createHostList(() => {}, { hosts: [], active: null })
+    let release!: () => void
+    const ticketAsked = new Promise<void>(resolve => {
+      release = resolve
+    })
+    let asked!: () => void
+    const dialing = new Promise<void>(resolve => {
+      asked = resolve
+    })
+    const connection = new Connection({
+      fetch: async input => {
+        if (new URL(String(input)).pathname === '/api/auth/ws-ticket') {
+          asked()
+          await ticketAsked
+          return json({ ticket: 'ticket' })
+        }
+        return json({ ok: true })
+      },
+      store,
+      cloudGrant: async (agent: string) => ({ access_token: 'agent-bearer', refresh_token: '', expires_at: Math.floor(Date.now() / 1000) + 900, provider: 'hermes-cloud-agent', cloud_agent: agent }),
+      createSocket: () => new EventTarget() as unknown as WebSocketLike,
+      onStatus: () => {},
+      onEvent: () => {}
+    })
+    const signingIn = connection.signIn({ url: AGENT_URL, method: 'oidc', cloudAgent: 'agent-1' })
+    await dialing
+    connection.cancelSignIn()
+    release()
+    const result = await signingIn
+    expect(result.ok).toBe(false)
+    expect(store.get?.(AGENT_URL) ?? undefined).toBeUndefined()
+  })
 })
