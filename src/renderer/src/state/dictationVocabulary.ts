@@ -470,8 +470,19 @@ export function showVocabularyHost(host: string | null | undefined): void {
 
 /** Every window follows its own dashboard (main.tsx), whichever page it draws. */
 export function followVocabularyHost(): void {
-  // A window reconnecting still belongs to its Hermes: its copy here is used meanwhile.
-  const show = (status: { url?: string } | null | undefined) => showVocabularyHost(status?.url || null)
+  // A window reconnecting still belongs to its Hermes: its copy here is used meanwhile, and read again once it's
+  // back, so a change made elsewhere (or a route an update brought back) arrives before Settings sends the list.
+  let open = false
+  const show = (status: { phase?: string; url?: string } | null | undefined) => {
+    const host = status?.url || null
+    const reopened = !open && status?.phase === 'open'
+    open = status?.phase === 'open'
+    showVocabularyHost(host)
+    if (host && reopened) {
+      readThisSession.delete(host)
+      void syncVocabularyOnce(host).then(() => window.dispatchEvent(new Event(VOCABULARY_EVENT)))
+    }
+  }
   window.conduit.onStatus(show)
   void window.conduit.status().then(show, () => undefined)
 }
