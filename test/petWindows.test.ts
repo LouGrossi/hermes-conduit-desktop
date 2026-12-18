@@ -267,6 +267,19 @@ describe('what a bot says through its pet', () => {
     })
     expect(pet!.said).toEqual({ id: 'a', text: 'On it', until: 10 })
   })
+
+  it('shows a popped-out pet at work when its own read sees its bot answering', () => {
+    const [pet] = petsOutList({
+      out: ['furina'],
+      host,
+      bots: [{ name: 'Furina', title: 'Furina' }],
+      answering: new Map(),
+      waiting: [],
+      shown: { profile: 'default', running: false, doing: null, failed: false, requests: 0 },
+      working: new Set(['furina'])
+    })
+    expect(pet!.activity).toMatchObject({ running: true, doing: null })
+  })
 })
 
 describe('a popped-out pet strolling along the screen’s bottom', () => {

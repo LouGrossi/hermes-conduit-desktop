@@ -14,6 +14,8 @@ interface Inputs {
   waiting: readonly { profile?: string }[]
   /** The chat on screen: its bot's turn, step, ending and requests come from it live. */
   shown: { profile: string; running: boolean; doing: string | null; failed: boolean; requests: number }
+  /** The pets out whose bots are answering now by their own read, by petOutKey (usePetReplies' `working`). */
+  working?: ReadonlySet<string>
   /** What each bot is saying through its pet now, by petOutKey (usePetSaid). */
   said?: ReadonlyMap<string, PetSaid>
 }
@@ -31,14 +33,14 @@ export function petsOutOn(out: readonly string[], bots: readonly { name?: string
  * chat on screen's live, any other chat's from the plugin), whether it failed (the chat on screen's turn alone), and
  * how much of its waits on you. A bot no longer on the dashboard has no pet out.
  */
-export function petsOutList({ out, host, bots, answering, waiting, shown, said }: Inputs): PetOut[] {
+export function petsOutList({ out, host, bots, answering, waiting, shown, working, said }: Inputs): PetOut[] {
   const same = (a: string | undefined, b: string) => petOutKey(a || 'default') === petOutKey(b)
   return out.flatMap(profile => {
     const bot = bots.find(b => same(b.name, profile))
     if (!bot) return []
     const onScreen = same(shown.profile, bot.name)
     const answeringName = [...answering.keys()].find(name => same(name, bot.name))
-    const running = (onScreen && shown.running) || answeringName !== undefined
+    const running = (onScreen && shown.running) || answeringName !== undefined || !!working?.has(petOutKey(bot.name))
     const doing = onScreen && shown.running ? shown.doing : answeringName !== undefined ? (answering.get(answeringName) ?? null) : null
     const needs = waiting.filter(row => same(row.profile, bot.name)).length
     const line = said?.get(petOutKey(bot.name))

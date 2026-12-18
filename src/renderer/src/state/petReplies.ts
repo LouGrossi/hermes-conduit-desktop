@@ -23,6 +23,8 @@ export const PET_REPLY_POLL_MS = 4_000
 export const PET_REPLY_MS = 15_000
 /** The most of a reply the bubble says. */
 export const PET_REPLY_CHARS = 140
+/** A reply whose chat's newest row is older than this is an old turn's (its end was seen late, past a failed read). */
+export const PET_REPLY_STALE_MS = 2 * 60_000
 /** The newest rows read for the reply (a turn's last tool rows come before its words). */
 const REPLY_ROWS = 12
 
@@ -59,12 +61,16 @@ export const replyRowsPath = (chatId: string, profile: string) =>
 
 /**
  * A chat's newest stored rows as its reply's line, or null when the turn ended on no words of the bot's (an error,
- * a silence, a scheduled job's note). The id is the row's, so the same reply read twice is one line.
+ * a silence, a scheduled job's note) or its newest row is older than PET_REPLY_STALE_MS. The id is the row's, so the same reply read twice is one line.
  */
 export function replyLine(answer: unknown, chatId: string, profile: string, now: number): PetSaid | null {
   const rows = (answer as { messages?: unknown } | null)?.messages
   if (!Array.isArray(rows) || !rows.length) return null
   const stored = (rows as HistoryRow[]).map(storedRow)
+  let newest = -1
+  for (const row of stored) if (typeof row.timestamp === 'number' && row.timestamp > newest) newest = row.timestamp
+  // Hermes stores seconds; a millisecond stamp is taken as it is.
+  if (newest > 0 && (newest < 1e12 ? newest * 1000 : newest) < now - PET_REPLY_STALE_MS) return null
   const reply = lastReplyOf(fromHistory(stored))
   const text = reply ? lastLineOf(reply) : undefined
   if (!text) return null
@@ -103,25 +109,34 @@ export function stoppedAnswering(
 }
 
 /**
- * The replies the pets out (`out`, their bots' profiles) are saying now, by petOutKey, read while `on`. A chat's ids
- * are the registry's (runtime and stored): the first one the store answers for is the chat's.
+ * Each pet out's bot read every PET_REPLY_POLL_MS while `reading` (`out`, their bots' profiles): `working` holds the
+ * ones answering now (by petOutKey), so a pet stands still while its bot works even when the shared registry read
+ * has backed off, and `replies` the replies they're saying now, by petOutKey, while `saying`. A chat's ids are the
+ * registry's (runtime and stored): the first one the store answers for is the chat's.
  */
-export function usePetReplies(rpc: Rpc, http: Http, out: readonly string[], on: boolean): ReadonlyMap<string, PetSaid> {
+export function usePetReplies(
+  rpc: Rpc,
+  http: Http,
+  out: readonly string[],
+  reading: boolean,
+  saying: boolean
+): { replies: ReadonlyMap<string, PetSaid>; working: ReadonlySet<string> } {
   const [replies, setReplies] = useState<ReadonlyMap<string, PetSaid>>(() => new Map())
-  const calls = useRef({ rpc, http })
-  calls.current = { rpc, http }
-  const names = on ? [...new Map(out.map(name => [petOutKey(name), name || 'default'])).values()].sort() : []
+  const [working, setWorking] = useState<ReadonlySet<string>>(() => new Set())
+  const calls = useRef({ rpc, http, saying })
+  calls.current = { rpc, http, saying }
+  const names = reading ? [...new Map(out.map(name => [petOutKey(name), name || 'default'])).values()].sort() : []
   const namesKey = names.join('\n')
 
   // A pet put back in, or the replies turned off: its line goes.
   useEffect(() => {
-    const keep = new Set(namesKey ? namesKey.split('\n').map(petOutKey) : [])
+    const keep = new Set(namesKey && saying ? namesKey.split('\n').map(petOutKey) : [])
     setReplies(current => {
       if (!current.size) return current
       const kept = new Map([...current].filter(([key]) => keep.has(key)))
       return kept.size === current.size ? current : kept
     })
-  }, [namesKey])
+  }, [namesKey, saying])
 
   // Each line goes when its time is up.
   useEffect(() => {
@@ -135,7 +150,10 @@ export function usePetReplies(rpc: Rpc, http: Http, out: readonly string[], on: 
   }, [replies])
 
   useEffect(() => {
-    if (!namesKey) return
+    if (!namesKey) {
+      setWorking(current => (current.size ? new Set() : current))
+      return
+    }
     const bots = namesKey.split('\n')
     let live = true
     let timer: number | undefined
@@ -143,11 +161,10 @@ export function usePetReplies(rpc: Rpc, http: Http, out: readonly string[], on: 
     const say = async (name: string, ids: readonly string[]) => {
       for (const id of ids) {
         const answer = await calls.current.http('GET', replyRowsPath(id, name)).catch(() => null)
-        const rows = (answer as { messages?: unknown } | null)?.messages
-        if (!live) return
-        if (!Array.isArray(rows) || !rows.length) continue
+        if (!live || !calls.current.saying) return
         const line = replyLine(answer, id, name, Date.now())
-        if (!line) return
+        // A chat with no rows here (another id of it), or whose turn ended on no words: the next chat may have them.
+        if (!line) continue
         const key = petOutKey(name)
         setReplies(current => (current.get(key)?.id === line.id ? current : new Map(current).set(key, line)))
         return
@@ -163,7 +180,9 @@ export function usePetReplies(rpc: Rpc, http: Http, out: readonly string[], on: 
       if (!live) return
       const { now, stopped } = stoppedAnswering(was, answers)
       was = now
-      for (const [name, ids] of stopped) void say(name, ids)
+      const busy = [...now.keys()].map(petOutKey).sort()
+      setWorking(current => (current.size === busy.length && busy.every(key => current.has(key)) ? current : new Set(busy)))
+      if (calls.current.saying) for (const [name, ids] of stopped) void say(name, ids)
       timer = window.setTimeout(() => void read(), PET_REPLY_POLL_MS)
     }
     void read()
@@ -173,7 +192,7 @@ export function usePetReplies(rpc: Rpc, http: Http, out: readonly string[], on: 
     }
   }, [namesKey])
 
-  return replies
+  return { replies, working }
 }
 
 /** What each pet says: its bot's own line through its pet (conduit_pet_say) first, else its newest reply. */
