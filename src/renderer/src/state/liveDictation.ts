@@ -138,8 +138,13 @@ export function liveDictation(options: {
   }
   const stopListening = bridge.onLive(handle)
   // A bridge that can't open it (the website demo's answers nothing) leaves the recording to the upload.
-  Promise.resolve()
-    .then(() => bridge.liveOpen(TRANSCRIBE_SOCKET_PATH, dashboardProfileQuery(options.profile)))
+  let opening: ReturnType<Bridge['liveOpen']>
+  try {
+    opening = Promise.resolve(bridge.liveOpen(TRANSCRIBE_SOCKET_PATH, dashboardProfileQuery(options.profile)))
+  } catch {
+    opening = Promise.resolve({ ok: false as const, error: 'No socket.' })
+  }
+  void opening
     .then(opened => {
       if (!opened?.ok) return finish(null)
       if (done) return bridge.liveClose(opened.id)
