@@ -75,6 +75,7 @@ import { CALL_BROWSER, NO_CALL_BROWSER, callToolTyped, delegatedBrowserReply, gp
 import { dashboardHost } from '../state/dashboardProfile'
 import { RECONNECT_ATTEMPTS, reconnectDelayMs } from '@shared/liveReconnect'
 import { CallGap, gapNote, playDropCue } from '../state/callGap'
+import { applyCorrections } from '../state/dictationVocabulary'
 
 interface Props {
   profile?: string
@@ -271,7 +272,9 @@ export function GptLiveCall({
   // Asking first: the call's held request and its switch, starting as Settings say.
   const askFirst = useRef(new DelegatedAskFirst(liveAsksFirst()))
   const [asking, setAsking] = useState(askFirst.current.on)
-  const keep = (role: CallTurn['role'], text: string) => text.trim() && record.current.push({ role, text: text.trim(), at: Date.now() / 1000 })
+  // What the user said is saved with their corrections made (issue 4858).
+  const keep = (role: CallTurn['role'], text: string) =>
+    text.trim() && record.current.push({ role, text: role === 'user' ? applyCorrections(text.trim()) : text.trim(), at: Date.now() / 1000 })
   /**
    * The delegated turn's end, its words already handed over (issue 2040): kept in the saved call once. The earlier
    * events' whole-turn transcript is the turn itself; a GA tail joins the turn it ends, kept as the delegation closed it.
@@ -584,7 +587,7 @@ export function GptLiveCall({
       const done = words.current.done
       const cut = Math.min(at.done, done.length)
       words.current = { done: [done.slice(0, cut).trimEnd(), said, done.slice(cut).trimStart()].filter(Boolean).join(' '), open }
-      if (said) record.current.splice(Math.min(at.turns, record.current.length), 0, { role: 'user', text: said, at: Date.now() / 1000 })
+      if (said) record.current.splice(Math.min(at.turns, record.current.length), 0, { role: 'user', text: applyCorrections(said), at: Date.now() / 1000 })
     } else {
       words.current = { done: [words.current.done, text].filter(Boolean).join(' '), open }
       keep('user', text)
