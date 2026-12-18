@@ -3,7 +3,7 @@
  * shows in its pet's bubble, the floating pet's and a popped-out one's, while the host still has it and for no longer
  * than the bot asked.
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { PetSaid } from '../../../shared/petWindows'
 import { petOutKey } from '../../../shared/petWindows'
 import { gateway, GatewayError, keptGateway } from '../gateway'
@@ -60,19 +60,16 @@ const unsupported = new Set<string>()
  * `active` and the window shows.
  */
 export function usePetSaid(host: string, profiles: readonly string[], active: boolean, far = false): ReadonlyMap<string, PetSaid> {
-  const [lines, setLines] = useState<ReadonlyMap<string, PetSaid>>(() => new Map())
+  // Each dashboard's lines are its own, even for a bot of the same name: lines read on another are never returned.
+  const [said, setSaid] = useState<{ on: string; lines: ReadonlyMap<string, PetSaid> }>(() => ({ on: host, lines: new Map() }))
   const key = petSaidAsks(profiles)
     .map(([k, name]) => `${k}\t${name}`)
     .join('\n')
-  const readOn = useRef(host)
   useEffect(() => {
-    // Another dashboard's: its lines aren't this one's, even for a bot of the same name.
-    if (readOn.current !== host) {
-      readOn.current = host
-      setLines(current => (current.size ? new Map() : current))
-    }
+    const setLines = (next: ReadonlyMap<string, PetSaid>) =>
+      setSaid(current => (current.on === host && sameLines(current.lines, next) ? current : { on: host, lines: next }))
     if (!active || !key || unsupported.has(host)) {
-      setLines(current => (current.size ? new Map() : current))
+      setLines(new Map())
       return
     }
     let live = true
@@ -113,7 +110,7 @@ export function usePetSaid(host: string, profiles: readonly string[], active: bo
         })
         seen = nextSeen
         shown = next
-        setLines(current => (sameLines(current, next) ? current : next))
+        setLines(next)
       }
       // Read again on the pace, or as a line shown runs out, whichever is first, so it goes on time.
       const ends = [...shown.values()].map(line => line.until - Date.now())
@@ -135,8 +132,10 @@ export function usePetSaid(host: string, profiles: readonly string[], active: bo
       document.removeEventListener('visibilitychange', onVisible)
     }
   }, [active, key, host, far])
-  return lines
+  return said.on === host ? said.lines : NO_LINES
 }
+
+const NO_LINES: ReadonlyMap<string, PetSaid> = new Map()
 
 const sameLines = (a: ReadonlyMap<string, PetSaid>, b: ReadonlyMap<string, PetSaid>) =>
   a.size === b.size && [...a].every(([name, line]) => b.get(name)?.id === line.id)

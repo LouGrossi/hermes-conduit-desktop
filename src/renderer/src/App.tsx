@@ -1129,6 +1129,8 @@ function Shell({
   const inbox = useInbox(connected, status.url, inboxProfiles)
   // Combined dashboards: the other hosts kept connected beside this one.
   const keptHosts = useKeptHosts(status.url ?? '')
+  // The docked far chat's dashboard is connected (its kept connection live).
+  const dockedLive = !!dockedHost && keptHosts.some(h => h.url === dockedHost && h.state === 'live')
   // Live Pages (hermes-conduit: Pages): in the rail once this dashboard's plugin, or a combined one's, keeps pages.
   const livePages = useLivePagesServed(connected, status.url, keptHosts)
   const pagesAvailable = livePages.own === true || livePages.far.length > 0
@@ -1438,7 +1440,7 @@ function Shell({
       connected,
       running: calling || dockedCalling || windowCalling,
       docked: !!dockedChat,
-      dockedConnected: !!dockedChat && keptHosts.some(h => h.url === dockedChat.host && h.state === 'live')
+      dockedConnected: dockedLive
     })
     if (target === 'chat') {
       window.conduit.window.show()
@@ -3204,7 +3206,6 @@ function Shell({
   // A docked far chat's bot's line, read from its own dashboard for the pet over it.
   const dockedPetBot = dockedChat?.profile ?? 'default'
   const dockedPetBots = useMemo(() => [dockedPetBot], [dockedPetBot])
-  const dockedLive = !!dockedHost && keptHosts.some(h => h.url === dockedHost && h.state === 'live')
   const dockedSaid = usePetSaid(dockedHost ?? '', dockedPetBots, petsShown && dockedLive && section === 'chats', true)
   const petsOutNow = useMemo(
     () =>
