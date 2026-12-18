@@ -23,7 +23,7 @@ export const PET_REPLY_POLL_MS = 4_000
 export const PET_REPLY_MS = 15_000
 /** The most of a reply the bubble says. */
 export const PET_REPLY_CHARS = 140
-/** A reply whose chat's newest row is older than this is an old turn's (its end was seen late, past a failed read). */
+/** A turn whose end was seen only after this long without an answer from its registry is an old one's: it isn't said. */
 export const PET_REPLY_STALE_MS = 2 * 60_000
 /** The newest rows read for the reply (a turn's last tool rows come before its words). */
 const REPLY_ROWS = 12
@@ -61,16 +61,12 @@ export const replyRowsPath = (chatId: string, profile: string) =>
 
 /**
  * A chat's newest stored rows as its reply's line, or null when the turn ended on no words of the bot's (an error,
- * a silence, a scheduled job's note) or its newest row is older than PET_REPLY_STALE_MS. The id is the row's, so the same reply read twice is one line.
+ * a silence, a scheduled job's note). The id is the row's, so the same reply read twice is one line.
  */
 export function replyLine(answer: unknown, chatId: string, profile: string, now: number): PetSaid | null {
   const rows = (answer as { messages?: unknown } | null)?.messages
   if (!Array.isArray(rows) || !rows.length) return null
   const stored = (rows as HistoryRow[]).map(storedRow)
-  let newest = -1
-  for (const row of stored) if (typeof row.timestamp === 'number' && row.timestamp > newest) newest = row.timestamp
-  // Hermes stores seconds; a millisecond stamp is taken as it is.
-  if (newest > 0 && (newest < 1e12 ? newest * 1000 : newest) < now - PET_REPLY_STALE_MS) return null
   const reply = lastReplyOf(fromHistory(stored))
   const text = reply ? lastLineOf(reply) : undefined
   if (!text) return null
@@ -158,14 +154,20 @@ export function usePetReplies(
     let live = true
     let timer: number | undefined
     let was = new Map<string, readonly string[]>()
+    // When each bot's registry last answered (this computer's clock), and each pet's newest reply search.
+    const heard = new Map<string, number>()
+    const searches = new Map<string, number>()
     const say = async (name: string, ids: readonly string[]) => {
+      const key = petOutKey(name)
+      const search = (searches.get(key) ?? 0) + 1
+      searches.set(key, search)
       for (const id of ids) {
         const answer = await calls.current.http('GET', replyRowsPath(id, name)).catch(() => null)
-        if (!live || !calls.current.saying) return
+        // Gone, turned off, or a newer turn's end is being read for this pet: that one says it.
+        if (!live || !calls.current.saying || searches.get(key) !== search) return
         const line = replyLine(answer, id, name, Date.now())
         // A chat with no rows here (another id of it), or whose turn ended on no words: the next chat may have them.
         if (!line) continue
-        const key = petOutKey(name)
         setReplies(current => (current.get(key)?.id === line.id ? current : new Map(current).set(key, line)))
         return
       }
@@ -180,9 +182,13 @@ export function usePetReplies(
       if (!live) return
       const { now, stopped } = stoppedAnswering(was, answers)
       was = now
+      const at = Date.now()
+      // A turn that ended while its registry wasn't answering ended at some time in that gap: too old to say past the limit.
+      const recent = stopped.filter(([name]) => at - (heard.get(name) ?? at) <= PET_REPLY_STALE_MS)
+      for (const [name, answer] of answers) if (answer !== null && !unscopedAnswer(answer)) heard.set(name, at)
       const busy = [...now.keys()].map(petOutKey).sort()
       setWorking(current => (current.size === busy.length && busy.every(key => current.has(key)) ? current : new Set(busy)))
-      if (calls.current.saying) for (const [name, ids] of stopped) void say(name, ids)
+      if (calls.current.saying) for (const [name, ids] of recent) void say(name, ids)
       timer = window.setTimeout(() => void read(), PET_REPLY_POLL_MS)
     }
     void read()

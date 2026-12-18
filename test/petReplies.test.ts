@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PET_REPLY_CHARS, PET_REPLY_MS, PET_REPLY_STALE_MS, petLines, replyLine, replyRowsPath, stoppedAnswering } from '../src/renderer/src/state/petReplies'
+import { PET_REPLY_CHARS, PET_REPLY_MS, petLines, replyLine, replyRowsPath, stoppedAnswering } from '../src/renderer/src/state/petReplies'
 
 describe('a bot’s reply in its desktop pet’s bubble', () => {
   it('says the first words of the turn’s reply, from its chat’s newest rows', () => {
@@ -21,13 +21,6 @@ describe('a bot’s reply in its desktop pet’s bubble', () => {
     expect(replyLine({ messages: [{ role: 'user', content: 'Hi', row_id: 3 }] }, 's', 'furina', 0)).toBeNull()
     expect(replyLine({ messages: [] }, 's', 'furina', 0)).toBeNull()
     expect(replyLine(null, 's', 'furina', 0)).toBeNull()
-  })
-
-  it('says nothing for an old turn’s reply, its end seen late', () => {
-    const now = 1_800_000_000_000
-    const at = (ms: number) => ({ messages: [{ role: 'assistant', content: 'Done', row_id: 1, timestamp: (now - ms) / 1000 }] })
-    expect(replyLine(at(PET_REPLY_STALE_MS + 1000), 's', 'furina', now)).toBeNull()
-    expect(replyLine(at(5000), 's', 'furina', now)).not.toBeNull()
   })
 
   it('cuts a long reply short', () => {
