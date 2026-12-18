@@ -1,7 +1,7 @@
 # Check a sample against an event rule
 
 Open Edit Bot → Events, then edit a rule or add one. Expand **Test Rule**,
-enter a made-up example, and select **Test Rule**. The preview uses the
+enter a made-up example, and select **Run Test**. The preview uses the
 current unsaved fields and the selected Hermes bot's rule order. A rule
 being edited keeps its current position; an unsaved new rule comes after
 saved rules.

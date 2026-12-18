@@ -14,6 +14,21 @@
     "zh-Hans": "测试规则",
     "zh-Hant": "測試規則"
   },
+  "Run Test": {
+    "de": "Test ausführen",
+    "es": "Ejecutar prueba",
+    "fr": "Lancer le test",
+    "id": "Jalankan uji",
+    "it": "Esegui test",
+    "ja": "テストを実行",
+    "ko": "테스트 실행",
+    "pl": "Uruchom test",
+    "pt-BR": "Executar teste",
+    "ru": "Запустить проверку",
+    "tr": "Testi çalıştır",
+    "zh-Hans": "运行测试",
+    "zh-Hant": "執行測試"
+  },
   "Use a sample. No event is sent and no rule is saved.": {
     "de": "Verwende ein Beispiel. Es wird kein Ereignis gesendet und keine Regel gespeichert.",
     "es": "Usa un ejemplo. No se envía ningún evento ni se guarda ninguna regla.",

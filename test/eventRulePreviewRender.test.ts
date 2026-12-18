@@ -81,3 +81,41 @@ it('pins Test Rule to the editor host and discards the sample on a same-name bot
     ['GET', '/api/plugins/conduit_push/event-routes?profile=Ops', 'beta']
   ])
 })
+
+it('sends a webhook sample as route, event type and action', async () => {
+  const { EventRulePreview } = await import(/* @vite-ignore */ COMPONENT) as {
+    EventRulePreview: ComponentType<{ rule: EventRule; test: (rule: EventRule, sample: EventSample) => Promise<PreviewOutcome>; disabled: boolean }>
+  }
+  const test = vi.fn(async (): Promise<PreviewOutcome> => 'no_match')
+  const rule = newRule('webhook')
+  await act(() => root.render(createElement(EventRulePreview, { rule, test, disabled: false })))
+  const pane = node.querySelector('details')!
+  pane.open = true
+  const type = (label: string, value: string) => {
+    const input = pane.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[aria-label="${label}"]`)!
+    const proto = input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+    Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  expect(pane.querySelector('[aria-label="Senders"]')).toBeNull()
+  await act(() => {
+    type('Webhook or MCP Event', 'github')
+    type('Event types', 'pull_request')
+    type('Event action', 'opened')
+    type('Sample headline', 'Fix the build')
+    type('Sample message', 'CI is red')
+  })
+  const button = [...pane.querySelectorAll('button')].find(b => b.textContent === 'Run Test')!
+  await act(async () => button.click())
+  expect(test).toHaveBeenCalledExactlyOnceWith(rule, {
+    route: 'github', event_type: 'pull_request', action: 'opened', headline: 'Fix the build', text: 'CI is red'
+  })
+  expect(pane.querySelector('[role="status"]')?.textContent).toBe('This rule does not match.')
+})
+
+it('keeps the sample while the platform is edited, until the fields change shape', async () => {
+  const { previewPaneKey } = await import(/* @vite-ignore */ COMPONENT) as { previewPaneKey: (source: string) => string }
+  expect(previewPaneKey('i')).toBe(previewPaneKey('irc'))
+  expect(previewPaneKey('slack')).toBe(previewPaneKey('email'))
+  expect(previewPaneKey('webhook')).not.toBe(previewPaneKey('slack'))
+})

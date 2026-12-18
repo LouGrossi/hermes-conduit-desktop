@@ -352,7 +352,7 @@ function RuleEditor({
         <input type="checkbox" role="switch" checked={rule.enabled} disabled={busy} onChange={e => change({ enabled: e.target.checked })} />
         {t('On')}
       </label>
-      {onPreview && draft.source ? <EventRulePreview key={draft.source} rule={draft} test={onPreview} disabled={busy} /> : null}
+      {onPreview && draft.source ? <EventRulePreview key={previewPaneKey(draft.source)} rule={draft} test={onPreview} disabled={busy} /> : null}
       <div className="bot-hold-head">
         {onRemove ? (
           <button className="secondary" disabled={busy} onClick={() => void remove()}>
@@ -373,6 +373,13 @@ function RuleEditor({
       </div>
     </div>
   )
+}
+
+/** The Test Rule pane keeps its sample while the platform is edited (typed
+ * letter by letter under Other, or picked again), and starts over only when the
+ * sample's fields change shape: a webhook's route and event, or a sender and place. */
+export function previewPaneKey(source: string): string {
+  return isWebhookSource(source) ? 'webhook' : 'chat'
 }
 
 const PREVIEW_LABELS: Record<PreviewOutcome | 'failed', () => string> = {
@@ -427,7 +434,7 @@ export function EventRulePreview({ rule, test, disabled }: {
         onChange={e => setSample(current => ({ ...current, text: e.target.value }))} />
       <div className="bot-hold-head">
         <button className="secondary" disabled={disabled || testing || !Object.values(sample).some(value => value.trim())}
-          onClick={() => void run()}>{testing ? t('Loading…') : t('Test Rule')}</button>
+          onClick={() => void run()}>{testing ? t('Loading…') : t('Run Test')}</button>
         <span role="status">{answer?.key === key ? PREVIEW_LABELS[answer.outcome]() : ''}</span>
       </div>
     </details>
