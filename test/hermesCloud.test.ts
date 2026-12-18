@@ -156,6 +156,19 @@ describe('Hermes Cloud', () => {
     expect(sent.length).toBe(before)
   })
 
+  it('ends a renewal a sign-out cut short as cancelled, not as a sign-in that ended', async () => {
+    const { storage } = memoryStorage(signedIn({}, { [AGENT_URL]: { agent: 'agent-1', at: Date.now() } }))
+    let cloud!: HermesCloud
+    const { fetchImpl } = portal(entry => {
+      if (!entry.body?.grant_type?.includes('token-exchange')) return undefined
+      cloud.signOut()
+      return json({ error: 'invalid_grant' }, 400)
+    })
+    cloud = new HermesCloud({ fetch: fetchImpl, storage, portal: PORTAL })
+    // 'failed' leaves the agent's grant alone; 'signIn' would forget it and ask to sign in to Hermes Cloud again.
+    await expect(cloud.agentGrant('agent-1', AGENT_URL)).rejects.toMatchObject({ kind: 'failed' })
+  })
+
   it('forgets a portal sign-in the portal refuses to renew', async () => {
     const { storage, state } = memoryStorage(signedIn({ expires_at: 1 }))
     const { fetchImpl } = portal(entry => (entry.body?.grant_type === 'refresh_token' ? json({ error: 'invalid_grant' }, 400) : undefined))
