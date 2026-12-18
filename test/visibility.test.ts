@@ -109,10 +109,11 @@ describe('reads asked for by change events (issue 2102)', () => {
     expect(win.listeners.size).toBe(0)
   })
 
-  it('stop drops a read that was waiting', () => {
+  it('stop drops a read that was waiting, and later changes read nothing', () => {
     const { read, reads } = setup()
     reads.changed()
     reads.stop()
+    reads.changed()
     vi.advanceTimersByTime(60_000)
     expect(read).not.toHaveBeenCalled()
   })

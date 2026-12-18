@@ -1,0 +1,74 @@
+// @vitest-environment happy-dom
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { AWAY_READ_GAP_MS, CHANGE_READ_GAP_MS } from '../src/renderer/src/state/visibility'
+
+const http = vi.fn()
+vi.mock('../src/renderer/src/gateway', () => ({
+  gateway: { rpc: vi.fn(), http: (...args: unknown[]) => http(...args) }
+}))
+
+afterEach(() => {
+  http.mockReset()
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+/** A bot's Work panel, read again on its three change events (issue 2102). */
+async function mount(focused: boolean) {
+  vi.useFakeTimers()
+  vi.spyOn(document, 'hasFocus').mockReturnValue(focused)
+  let event: (event: { type: string }) => void = () => undefined
+  ;(window as unknown as { conduit: unknown }).conduit = { onEvent: (fn: typeof event) => { event = fn; return () => undefined } }
+  http.mockResolvedValue({ work: [] })
+  const { useWork } = await import('../src/renderer/src/state/useWork')
+  function Probe() {
+    useWork('atlas', true, false)
+    return null
+  }
+  const root = createRoot(document.createElement('div'))
+  await act(async () => root.render(createElement(Probe)))
+  expect(http).toHaveBeenCalledTimes(1)
+  return {
+    root,
+    async emit(type: string, ms: number) {
+      await act(async () => {
+        event({ type })
+        await vi.advanceTimersByTimeAsync(ms)
+      })
+    }
+  }
+}
+
+describe("a bot's Work read on changes", () => {
+  it('reads after each of its events, at most once a gap', async () => {
+    const probe = await mount(true)
+    try {
+      await probe.emit('message.complete', 799)
+      expect(http).toHaveBeenCalledTimes(1)
+      await probe.emit('sessions.changed', 1)
+      expect(http).toHaveBeenCalledTimes(2)
+      await probe.emit('approval.request', CHANGE_READ_GAP_MS)
+      expect(http).toHaveBeenCalledTimes(3)
+      await probe.emit('session.title', CHANGE_READ_GAP_MS)
+      expect(http).toHaveBeenCalledTimes(3)
+    } finally {
+      act(() => probe.root.unmount())
+    }
+  })
+
+  it('reads every 30 s at most while the window is in the background', async () => {
+    const probe = await mount(false)
+    try {
+      await probe.emit('message.complete', 800)
+      expect(http).toHaveBeenCalledTimes(2)
+      await probe.emit('message.complete', AWAY_READ_GAP_MS - 1000)
+      expect(http).toHaveBeenCalledTimes(2)
+      await probe.emit('message.complete', 1000)
+      expect(http).toHaveBeenCalledTimes(3)
+    } finally {
+      act(() => probe.root.unmount())
+    }
+  })
+})
