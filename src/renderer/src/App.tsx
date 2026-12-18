@@ -3024,8 +3024,9 @@ function Shell({
   const petsShown = usePetStore($petsShown)
   const petsSayReplies = usePetStore($petReplies)
   const petsOutHere = petsShown && petsOut.length > 0
-  const petReplies = usePetReplies(gateway.http, petsOut, petsSayReplies && petsShown && connected)
-  const answering = useAnsweringBots(connected, answeringNames, turnsDone, stepTitle, { hiddenToo: petsOutHere, onEnded: petReplies.ended })
+  // Their replies, read from their bots' own registries (only the bots on the dashboard on screen: the pets out are kept per computer).
+  const petReplies = usePetReplies(gateway.rpc, gateway.http, petsOutOn(petsOut, roster.bots), petsSayReplies && petsShown && connected)
+  const answering = useAnsweringBots(connected, answeringNames, turnsDone, stepTitle, { hiddenToo: petsOutHere })
   const runningProfiles = useMemo(() => {
     const names = new Set<string>(answering.keys())
     if (running && selected.profile) names.add(selected.profile)
@@ -3218,7 +3219,7 @@ function Shell({
   // are kept per computer, so only those whose bots are on the dashboard on screen are asked it.
   const petSaidBots = useMemo(() => [shownPetBot, ...petsOutOn(petsOut, roster.bots)], [shownPetBot, petsOut, roster.bots])
   const petSaid = usePetSaid(status.url ?? '', petSaidBots, petsShown && connected, false, petsOutHere)
-  const petSaidOut = useMemo(() => petLines(petSaid, petReplies.replies), [petSaid, petReplies.replies])
+  const petSaidOut = useMemo(() => petLines(petSaid, petReplies), [petSaid, petReplies])
   // A docked far chat's bot's line, read from its own dashboard for the pet over it.
   const dockedPetBot = dockedChat?.profile ?? 'default'
   const dockedPetBots = useMemo(() => [dockedPetBot], [dockedPetBot])

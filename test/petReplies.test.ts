@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PET_REPLY_CHARS, PET_REPLY_MS, petLines, replyLine, replyRowsPath } from '../src/renderer/src/state/petReplies'
+import { PET_REPLY_CHARS, PET_REPLY_MS, petLines, replyLine, replyRowsPath, stoppedAnswering } from '../src/renderer/src/state/petReplies'
 
 describe('a bot’s reply in its desktop pet’s bubble', () => {
   it('says the first words of the turn’s reply, from its chat’s newest rows', () => {
@@ -45,5 +45,17 @@ describe('a bot’s reply in its desktop pet’s bubble', () => {
       ['furina', 'On it'],
       ['nahida', 'Other']
     ])
+  })
+
+  it('tells who stopped answering, and not from a read that says nothing', () => {
+    const working = { sessions: [{ id: 'rt', session_key: 'st', status: 'working', source: 'tui' }] }
+    const idle = { sessions: [{ id: 'rt', status: 'idle', source: 'tui' }] }
+    const legacy = { sessions: [{ id: 'rt', status: 'idle' }] }
+    const first = stoppedAnswering(new Map(), [['furina', working], ['nahida', idle]])
+    expect([...first.now]).toEqual([['furina', ['rt', 'st']]])
+    expect(first.stopped).toEqual([])
+    expect(stoppedAnswering(first.now, [['furina', null]]).stopped).toEqual([])
+    expect(stoppedAnswering(first.now, [['furina', legacy]]).stopped).toEqual([])
+    expect(stoppedAnswering(first.now, [['furina', idle]]).stopped).toEqual([['furina', ['rt', 'st']]])
   })
 })

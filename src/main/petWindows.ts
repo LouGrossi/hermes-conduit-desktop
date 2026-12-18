@@ -128,7 +128,10 @@ export class PetWindows {
 
   /** A pet window's page: what its pet's bot is doing now. */
   stateFor(contents: Electron.WebContents): PetOut | null {
-    return this.of(contents)?.state ?? null
+    const shown = this.of(contents)
+    // A page (re)loaded starts standing: it hears which way its pet walks at the next tick.
+    if (shown) shown.dir = 0
+    return shown?.state ?? null
   }
 
   /** A pet window's page measured its pet (and bubble): the window takes that size, the pet standing still; null: it has no pet to show. */

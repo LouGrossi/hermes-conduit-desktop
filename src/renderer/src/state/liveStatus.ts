@@ -172,28 +172,20 @@ export function useAnsweringBots(
   profiles: readonly string[],
   nudge: unknown,
   title: (step: LiveStep) => string | null,
-  /**
-   * `hiddenToo`: read on while the window is hidden (a pet out on the desktop shows its bot's work then);
-   * `onEnded`: a bot that was answering stopped, with the ids its chats had (a pet's reply bubble reads the reply).
-   */
-  also: { hiddenToo?: boolean; onEnded?: (name: string, ids: readonly string[]) => void } = {}
+  /** `hiddenToo`: read on while the window is hidden (a pet out on the desktop shows its bot's work then). */
+  also: { hiddenToo?: boolean } = {}
 ): ReadonlyMap<string, string | null> {
   const [bots, setBots] = useState<ReadonlyMap<string, string | null>>(() => new Map())
   const profileKey = profiles.join('\n')
   const step = useRef(0)
   const titleRef = useRef(title)
   titleRef.current = title
-  const onEnded = useRef(also.onEnded)
-  onEnded.current = also.onEnded
   const hiddenToo = !!also.hiddenToo
-  // Who was answering at the last read, with their chats' ids, to tell who stopped (kept as the reads restart).
-  const was = useRef(new Map<string, readonly string[]>())
   useEffect(() => {
     step.current = 0
   }, [nudge])
   useEffect(() => {
     if (!active || !profileKey) {
-      was.current = new Map()
       setBots(current => (current.size ? new Map() : current))
       return
     }
@@ -201,6 +193,8 @@ export function useAnsweringBots(
     let timer: number | undefined
     // A legacy dashboard answers every profile with the same unscoped rows: one read is enough (#647).
     let legacy = false
+    // The last read's answer, so a registry that didn't answer this time keeps its bot as it was.
+    let last: ReadonlyMap<string, string | null> = new Map()
     const read = async () => {
       if (!document.hidden || hiddenToo) {
         const all = registriesToRead(profileKey.split('\n'), legacy)
@@ -220,17 +214,13 @@ export function useAnsweringBots(
           const found = stepOf(steps[i], ids)
           next.set(name, found ? titleRef.current(found) : null)
         })
+        // A registry that didn't answer this time says nothing about its bot: one answering before still is.
+        all.forEach((name, i) => {
+          if (answers[i] === null && last.has(name) && !next.has(name)) next.set(name, last.get(name) ?? null)
+        })
+        last = next
         setBots(current => (sameSteps(current, next) ? current : next))
         step.current = nextStep(step.current, next.size > 0)
-        const now = new Map<string, readonly string[]>(busy.map(({ name, ids }) => [name, ids]))
-        // A registry that didn't answer this time, or answered with rows that can't tell (#647), says nothing about
-        // its bot: one answering before still is.
-        all.forEach((name, i) => {
-          const before = was.current.get(name)
-          if ((answers[i] === null || unscopedAnswer(answers[i])) && before && !now.has(name)) now.set(name, before)
-        })
-        for (const [name, ids] of was.current) if (!now.has(name)) onEnded.current?.(name, ids)
-        was.current = now
       }
       timer = window.setTimeout(() => void read(), legacy ? POLL_STEPS_MS[POLL_STEPS_MS.length - 1] : POLL_STEPS_MS[step.current])
     }
