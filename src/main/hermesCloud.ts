@@ -409,9 +409,9 @@ export class HermesCloud {
     }
     let subject = await this.accessToken()
     if (!subject) throw this.endedSince(epoch)
-    // A wait another request took while this one read the list holds it too.
-    this.waitOutPortalLimit()
     for (let attempt = 0; ; attempt++) {
+      // A wait another request took while this one read the list, or while its token was renewed, holds it too.
+      this.waitOutPortalLimit()
       try {
         const body = await this.post({
           grant_type: TOKEN_EXCHANGE,
@@ -431,6 +431,8 @@ export class HermesCloud {
         }
       } catch (error) {
         if (!(error instanceof PortalHttpError)) throw this.failure(error)
+        // An answer to a request sent before a sign-out or sign-in is nobody's, whatever it says.
+        if (epoch !== this.epoch) throw new CloudError(t('Sign-in was cancelled.'), 'failed')
         if (error.status === 429 || error.code === 'slow_down') throw this.portalLimited(error, epoch)
         if (error.code === 'invalid_target') throw this.accessLost()
         if ((error.code === 'invalid_grant' || error.status === 401) && attempt === 0) {

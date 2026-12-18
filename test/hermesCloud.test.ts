@@ -235,6 +235,39 @@ describe('Hermes Cloud', () => {
     await expect(cloud.agentGrant('agent-1', AGENT_URL)).resolves.toMatchObject({ cloud_agent: 'agent-1' })
   })
 
+  it('cancels an exchange the portal refuses after a sign-out, never access lost (phone #4885 review)', async () => {
+    const { storage } = memoryStorage(signedIn({}, { [AGENT_URL]: { agent: 'agent-1', at: Date.now() } }))
+    let cloud!: HermesCloud
+    const { fetchImpl } = portal(entry => {
+      if (!entry.body?.grant_type?.includes('token-exchange')) return undefined
+      cloud.signOut()
+      return json({ error: 'invalid_target' }, 403)
+    })
+    cloud = new HermesCloud({ fetch: fetchImpl, storage, portal: PORTAL })
+    await expect(cloud.agentGrant('agent-1', AGENT_URL)).rejects.toMatchObject({ kind: 'failed' })
+  })
+
+  it('holds the retry after a renewed token when another request took a wait meanwhile', async () => {
+    const { storage } = memoryStorage(signedIn({}, { [AGENT_URL]: { agent: 'agent-1', at: Date.now() } }))
+    let cloud!: HermesCloud
+    let exchanges = 0
+    const { fetchImpl } = portal(entry => {
+      if (entry.body?.grant_type?.includes('token-exchange')) {
+        exchanges += 1
+        return json({ error: 'invalid_grant' }, 400)
+      }
+      if (entry.body?.grant_type === 'refresh_token') {
+        // Another dashboard's exchange takes a wait while this token renews.
+        ;(cloud as unknown as { exchangeNotBefore: number }).exchangeNotBefore = Date.now() + 30_000
+        return json({ access_token: 'portal-access-2', refresh_token: 'portal-refresh-2', expires_in: 3600 })
+      }
+      return undefined
+    })
+    cloud = new HermesCloud({ fetch: fetchImpl, storage, portal: PORTAL })
+    await expect(cloud.agentGrant('agent-1', AGENT_URL)).rejects.toMatchObject({ kind: 'busy' })
+    expect(exchanges).toBe(1)
+  })
+
   it('holds an exchange whose list was read while another request took a wait', async () => {
     const { storage } = memoryStorage(signedIn({}, { [AGENT_URL]: { agent: 'agent-1', at: 0 } }))
     let cloud!: HermesCloud
