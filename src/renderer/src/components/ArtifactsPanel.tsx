@@ -1280,7 +1280,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
             onChange={draft => {
               setViewer(current => (current?.item.id === viewer.item.id ? { ...current, draft } : current))
             }}
-            onSave={viewer.saving || viewer.draft === viewer.text ? undefined : () => void saveEdit(viewer)}
+            onSave={viewer.saving ? undefined : () => void saveEdit(viewer)}
           />
         ) : (
           <textarea

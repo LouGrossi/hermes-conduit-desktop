@@ -48,3 +48,8 @@ it('toggles italic independently of bold around the same selection', () => {
   expect(formatDocument(both.text, both.start, both.end, 'italic')).toEqual(bold)
   expect(formatDocument(both.text, both.start, both.end, 'bold').text).toBe('*word*')
 })
+
+it('keeps the one blank line already after the selection when it adds a table (desktop#2090 review)', () => {
+  const edit = formatDocument('line1\n\nline2', 0, 5, 'table')
+  expect(edit.text).toBe('line1\n\n| Column 1 | Column 2 |\n| --- | --- |\n|  |  |\n\nline2')
+})
