@@ -15,7 +15,6 @@
  * upload; the next one tries again.
  */
 import { TRANSCRIBE_SOCKET_PATH, type ConduitApi, type LiveSocketEvent } from '../../../shared/ipc'
-import { dashboardProfileQuery } from './dashboardProfile'
 
 export { TRANSCRIBE_SOCKET_PATH }
 
@@ -30,6 +29,12 @@ export const OPENING_BACKLOG_S = 30
 type Frame = { type?: unknown; text?: unknown; transcript?: unknown }
 
 type Bridge = Pick<ConduitApi, 'liveOpen' | 'liveSend' | 'liveClose' | 'onLive'>
+
+/**
+ * Hermes' own route takes the profile as `profile`, as the upload does (voice.ts withProfile), never the plugin's
+ * `conduit_profile` that dashboardProfileQuery may choose.
+ */
+export const profileQuery = (profile?: string | null): Record<string, string> => (profile && profile !== 'default' ? { profile } : {})
 
 const unavailable = new Set<string>()
 const key = (host: string | null | undefined, profile: string | null | undefined) => `${host ?? ''}\n${profile || 'default'}`
@@ -81,7 +86,8 @@ export function liveDictation(options: {
   let heard = 0
   let timer: ReturnType<typeof setTimeout> | undefined
   let queue: Uint8Array[] = []
-  let early: LiveSocketEvent[] = []
+  // Events that came before liveOpen named this socket, by socket: the window's other sockets can't crowd out its own.
+  let early = new Map<string, LiveSocketEvent[]>()
   let settle!: (words: string | null) => void
   const final = new Promise<string | null>(resolve => (settle = resolve))
   const finish = (words: string | null) => {
@@ -89,7 +95,7 @@ export function liveDictation(options: {
     done = true
     clearTimeout(timer)
     queue = []
-    early = []
+    early = new Map()
     stopListening()
     if (id) bridge.liveClose(id)
     // Hermes' own clients upload a recording whose live words came back empty: a whole-file pass can still fill it.
@@ -105,7 +111,8 @@ export function liveDictation(options: {
     if (done) return
     if (id === null) {
       // The open may come before liveOpen answers with the socket's id.
-      if (early.length < 16) early.push(event)
+      const held = early.get(event.id) ?? []
+      if (held.length < 64 && (held.length || early.size < 64)) early.set(event.id, [...held, event])
       return
     }
     if (event.id !== id) return
@@ -140,7 +147,7 @@ export function liveDictation(options: {
   // A bridge that can't open it (the website demo's answers nothing) leaves the recording to the upload.
   let opening: ReturnType<Bridge['liveOpen']>
   try {
-    opening = Promise.resolve(bridge.liveOpen(TRANSCRIBE_SOCKET_PATH, dashboardProfileQuery(options.profile)))
+    opening = Promise.resolve(bridge.liveOpen(TRANSCRIBE_SOCKET_PATH, profileQuery(options.profile)))
   } catch {
     opening = Promise.resolve({ ok: false as const, error: 'No socket.' })
   }
@@ -149,8 +156,8 @@ export function liveDictation(options: {
       if (!opened?.ok) return finish(null)
       if (done) return bridge.liveClose(opened.id)
       id = opened.id
-      const pending = early
-      early = []
+      const pending = early.get(opened.id) ?? []
+      early = new Map()
       for (const event of pending) handle(event)
     })
     .catch(() => finish(null))

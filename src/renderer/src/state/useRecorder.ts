@@ -140,21 +140,25 @@ export function useRecorder() {
     const started = performance.now()
     const current: Parts = { recorder, stream, context, chunks, started, timer: 0, frame: 0 }
     if (streams && options?.live && context.sampleRate === LIVE_SAMPLE_RATE) {
+      let live: LiveDictation | undefined
       try {
         // The same microphone and hold as the recording, not a second one.
         const tap = context.createScriptProcessor(1024, 1, 1)
         const silence = context.createGain()
         silence.gain.value = 0
-        const live = liveDictation(options.live)
+        const stream = liveDictation(options.live)
+        live = stream
         tap.onaudioprocess = event => {
-          if (parts.current === current) live.push(event.inputBuffer.getChannelData(0))
+          if (parts.current === current) stream.push(event.inputBuffer.getChannelData(0))
         }
         source.connect(tap)
         tap.connect(silence).connect(context.destination)
-        current.live = live
+        current.live = stream
         void context.resume().catch(() => undefined)
       } catch {
-        // The recording and its upload don't depend on the stream.
+        // The recording and its upload don't depend on the stream, which goes with the tap that failed.
+        live?.cancel()
+        current.live = undefined
       }
     }
     const meter = () => {
@@ -183,10 +187,11 @@ export function useRecorder() {
       stopping.current = null
       const result: Recording | null = chunks.length ? { blob: new Blob(chunks, { type }), mime: type.split(';')[0]!, duration } : null
       const live = current.live
+      // Nobody waits for a recording the length cap stopped on its own: its stream goes with it.
+      if (!done) return live?.cancel()
       if (live && result && duration - live.heardSeconds <= LIVE_GAP_S) result.live = live.end()
       else live?.cancel()
-      if (done) done(result)
-      else live?.cancel()
+      done(result)
     }
     parts.current = current
     try {

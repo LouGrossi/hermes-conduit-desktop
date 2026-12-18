@@ -3,6 +3,12 @@ import { TRANSCRIBE_SOCKET_PATH, type LiveSocketEvent } from '../src/shared/ipc'
 import { LIVE_SAMPLE_RATE, OPENING_BACKLOG_S, liveDictation, liveDictationAvailable, pcm16, resetLiveDictation } from '../src/renderer/src/state/liveDictation'
 import { heardWords } from '../src/renderer/src/state/voice'
 
+// Live words take the corrections once, as an upload's do (issue 4858).
+vi.mock('../src/renderer/src/state/dictationVocabulary', () => ({
+  vocabularyReady: async () => undefined,
+  applyCorrections: (text: string) => text.replace(/\bcon\b/g, 'Conduit')
+}))
+
 // After stephenlthorn's desktop#2065 tests, widened to every dictation.
 const host = 'https://example.test/hermes'
 const frame = (seconds = 1024 / LIVE_SAMPLE_RATE) => new Float32Array(Math.round(seconds * LIVE_SAMPLE_RATE)).fill(0.25)
@@ -48,7 +54,8 @@ describe('live dictation over transcribe-stream', () => {
     expect(bridge.liveSend).not.toHaveBeenCalled()
     await open(true)
     live.push(frame())
-    expect(bridge.liveOpen).toHaveBeenCalledWith(TRANSCRIBE_SOCKET_PATH, expect.objectContaining({ profile: 'furina' }))
+    // Hermes' own route reads `profile`, as the upload does, never the plugin's conduit_profile.
+    expect(bridge.liveOpen).toHaveBeenCalledWith(TRANSCRIBE_SOCKET_PATH, { profile: 'furina' })
     expect(bridge.liveSend.mock.calls[0]).toEqual([opened.id, `{"sample_rate":${LIVE_SAMPLE_RATE}}`])
     expect(bridge.liveSend.mock.calls).toHaveLength(3)
     emit(wire({ type: 'partial', text: '  Hello  ' }))
@@ -62,6 +69,25 @@ describe('live dictation over transcribe-stream', () => {
     expect(bridge.liveSend).toHaveBeenCalledTimes(4)
     expect(bridge.liveClose).toHaveBeenCalledOnce()
     expect(live.end()).toBe(words)
+  })
+
+  it('the default profile sends no profile', async () => {
+    const { bridge } = rig({ profile: 'default' })
+    expect(bridge.liveOpen).toHaveBeenCalledWith(TRANSCRIBE_SOCKET_PATH, {})
+  })
+
+  it('another socket’s events before the open answers never crowd out this one’s open', async () => {
+    const { bridge, live, answer, emit } = rig()
+    for (let i = 0; i < 100; i++) emit({ id: 'live-call', type: 'message', data: '{}' })
+    emit({ id: opened.id, type: 'open' })
+    answer(opened)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(bridge.liveSend).toHaveBeenCalledWith(opened.id, `{"sample_rate":${LIVE_SAMPLE_RATE}}`)
+    const words = live.end()
+    expect(bridge.liveSend).toHaveBeenLastCalledWith(opened.id, '{"eos":true}')
+    emit(wire({ type: 'final', transcript: 'ok' }))
+    await expect(words).resolves.toBe('ok')
   })
 
   it('sends PCM16, little-endian', () => {
@@ -138,6 +164,7 @@ describe('heardWords', () => {
   it('takes the live words when they came and uploads otherwise', async () => {
     const upload = vi.fn(async () => 'uploaded')
     await expect(heardWords(Promise.resolve('live words'), upload)).resolves.toBe('live words')
+    await expect(heardWords(Promise.resolve('open con'), upload)).resolves.toBe('open Conduit')
     expect(upload).not.toHaveBeenCalled()
     await expect(heardWords(Promise.resolve(null), upload)).resolves.toBe('uploaded')
     await expect(heardWords(undefined, upload)).resolves.toBe('uploaded')
