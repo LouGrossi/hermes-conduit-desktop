@@ -1687,7 +1687,7 @@ function registerIpc(): void {
   ipcMain.handle(IPC.petWindowReady, event => petWindows.stateFor(event.sender))
   ipcMain.on(IPC.petWindowSize, (event, size: unknown) => petWindows.size(event.sender, sizeOf(size)))
   ipcMain.on(IPC.petWindowDrag, (event, phase: unknown, point: unknown) => {
-    if ((phase === 'start' || phase === 'move' || phase === 'end') && pointOf(point)) petWindows.drag(event.sender, phase, pointOf(point)!)
+    if ((phase === 'start' || phase === 'move' || phase === 'end' || phase === 'cancel') && pointOf(point)) petWindows.drag(event.sender, phase, pointOf(point)!)
   })
   ipcMain.on(IPC.petWindowAct, (event, what: unknown) => {
     if (what === 'ask' || what === 'toggle-app' || what === 'needs' || what === 'menu' || what === 'gone' || what === 'open') petWindows.act(event.sender, what)

@@ -134,6 +134,8 @@ export function PetWindow({ profile }: { profile: string }) {
       window.conduit.dragPetWindow?.('end', point(e))
       return
     }
+    // A click, not a drag: main stops holding it as dragged.
+    window.conduit.dragPetWindow?.('cancel', point(e))
     // A second click within the wait is a double click: Conduit shows or hides, and the ask is dropped.
     if (clickTimer.current !== undefined) {
       window.clearTimeout(clickTimer.current)
@@ -172,7 +174,9 @@ export function PetWindow({ profile }: { profile: string }) {
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
-        onPointerCancel={() => {
+        onPointerCancel={e => {
+          // The system took the press: main lets the pet go where it is, so it isn't held as dragged.
+          if (press.current) window.conduit.dragPetWindow?.('cancel', point(e))
           press.current = null
         }}
         onPointerEnter={() => setHovered(true)}

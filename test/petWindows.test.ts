@@ -361,6 +361,18 @@ describe('a popped-out pet strolling along the screen’s bottom', () => {
     expect(petWindows.wandering('furina')).toBe(true)
   })
 
+  it('strolls on after a click, which main sees as a press let go', () => {
+    const { petWindows, advance } = strolling()
+    const window = out(petWindows)
+    advance(2_000)
+    petWindows.drag(window.webContents as never, 'start', { x: 400, y: 850 })
+    petWindows.drag(window.webContents as never, 'cancel', { x: 400, y: 850 })
+    const x = window.bounds.x
+    advance(40_000)
+    expect(petWindows.wandering('furina')).toBe(true)
+    expect(window.bounds.x).not.toBe(x)
+  })
+
   it('opens the chat of the reply it says', () => {
     const { petWindows, tell } = strolling()
     const window = out(petWindows)

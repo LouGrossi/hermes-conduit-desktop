@@ -158,7 +158,8 @@ export class PetWindows {
   }
 
   /** The pet's page drags it: `point` is the pointer on screen. */
-  drag(contents: Electron.WebContents, phase: 'start' | 'move' | 'end', point: { x: number; y: number }): void {
+  /** `cancel`: a click, or a press the system took: it's let go where it stands, nothing else changes. */
+  drag(contents: Electron.WebContents, phase: 'start' | 'move' | 'end' | 'cancel', point: { x: number; y: number }): void {
     const shown = this.of(contents)
     if (!shown || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return
     const window = shown.window
@@ -169,6 +170,11 @@ export class PetWindows {
     }
     const drag = shown.drag
     if (!drag) return
+    if (phase === 'cancel') {
+      shown.drag = undefined
+      this.strollOn()
+      return
+    }
     const moved = { ...drag.from, x: Math.round(drag.from.x + point.x - drag.pointer.x), y: Math.round(drag.from.y + point.y - drag.pointer.y) }
     if (phase === 'move') {
       window.setBounds(moved)
@@ -304,7 +310,7 @@ export class PetWindows {
       this.face(shown, move.dir)
       if (move.arrived) {
         shown.stroll = { rest: restUntil(now, stroll.random) }
-        this.keep(petOutKey(shown.state.profile), { ...bounds, x: move.x, y: move.y })
+        this.keep(petOutKey(shown.state.profile), { ...bounds, x: move.x, y: move.y }, false)
       }
       if ('to' in shown.stroll) moving = true
     }
@@ -322,7 +328,7 @@ export class PetWindows {
       const at = shown.at
       shown.at = undefined
       const bounds = droppedBounds(at, size, screen.getDisplayNearestPoint(at).workArea)
-      this.keep(petOutKey(shown.state.profile), bounds)
+      this.keep(petOutKey(shown.state.profile), bounds, !shown.wanders)
       return bounds
     }
     const kept = this.places[petOutKey(shown.state.profile)]

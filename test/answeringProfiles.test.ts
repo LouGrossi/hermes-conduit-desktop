@@ -146,9 +146,16 @@ describe('bots answering in any chat, and what they are doing there', () => {
     })
     expect(rpc).toHaveBeenCalledTimes(1)
     expect(ended).toEqual([])
-    working = false
+    // A read that fails says nothing: the bot isn't taken to have stopped.
+    rpc.mockImplementationOnce(() => Promise.reject(new Error('gateway restarting')))
     await act(async () => {
       vi.advanceTimersByTime(4_000)
+      for (let i = 0; i < 4; i++) await Promise.resolve()
+    })
+    expect(ended).toEqual([])
+    working = false
+    await act(async () => {
+      vi.advanceTimersByTime(30_000)
       for (let i = 0; i < 4; i++) await Promise.resolve()
     })
     expect(ended).toEqual([['furina', ['rt-f', 'stored-f']]])

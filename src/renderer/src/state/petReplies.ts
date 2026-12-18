@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PetSaid } from '../../../shared/petWindows'
 import { petOutKey } from '../../../shared/petWindows'
 import { lastLineOf } from './bots'
+import { firstCharacters } from './petSaid'
 import { storedRow } from './longChat'
 import { fromHistory } from './transcript'
 import type { HistoryRow } from './transcript'
@@ -66,7 +67,7 @@ export function replyLine(answer: unknown, chatId: string, profile: string, now:
   for (const row of stored) if (typeof row.row_id === 'number' && row.row_id > tip) tip = row.row_id
   const line: PetSaid = {
     id: `reply\n${chatId}\n${tip >= 0 ? tip : text}`,
-    text: [...text].length > PET_REPLY_CHARS ? `${[...text].slice(0, PET_REPLY_CHARS - 1).join('').trimEnd()}…` : text,
+    text: firstCharacters(text, PET_REPLY_CHARS) === text ? text : `${firstCharacters(text, PET_REPLY_CHARS - 1).trimEnd()}…`,
     until: now + PET_REPLY_MS,
     chat: { id: chatId, profile }
   }
