@@ -130,8 +130,9 @@ export function SignIn({
       return
     }
     setCloudAt(null)
-    cloudAsk.current++
-    if (probe.methods.includes('oidc')) void cloudAgentAt(probe.url)
+    // A new address drops any older address's lookup still on its way, whether or not one starts.
+    const asked = ++cloudAsk.current
+    if (probe.methods.includes('oidc')) void cloudAgentAt(probe.url, asked)
     setUrl(probe.url)
     setMethods(probe.methods)
     setMethod(editing && probe.methods.includes(editing.method) ? editing.method : (probe.methods[0] ?? 'password'))
@@ -142,9 +143,8 @@ export function SignIn({
   }
 
   /** Whether Hermes Cloud lists an agent at `target`, asked only when this computer is signed in to it. */
-  async function cloudAgentAt(target: string) {
+  async function cloudAgentAt(target: string, asked: number) {
     // Only the latest address's answer counts: an older one landing last would drop this one's offer.
-    const asked = ++cloudAsk.current
     const kept = await window.conduit.cloudStatus(false)
     if (!kept.signedIn || asked !== cloudAsk.current) return
     const listed = await window.conduit.cloudStatus()

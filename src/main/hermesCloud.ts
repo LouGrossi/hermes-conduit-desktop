@@ -300,6 +300,14 @@ export class HermesCloud {
     return this.refreshing
   }
 
+  /**
+   * No portal token left to exchange, or the portal refused it: the sign-in ended, unless a sign-out or sign-in
+   * meanwhile took it. Then the renewal is nobody's, and the agent's grant stays for the next try.
+   */
+  private endedSince(epoch: number): CloudError {
+    return epoch === this.epoch ? this.signInAgain() : new CloudError(t('Sign-in was cancelled.'), 'failed')
+  }
+
   private signInAgain(): CloudError {
     return new CloudError(t('Your Hermes Cloud sign-in has ended. Sign in to Hermes Cloud again.'), 'signIn')
   }
@@ -376,8 +384,9 @@ export class HermesCloud {
     if ((await this.boundAgent(address)) !== agent) {
       throw new CloudError(t('Hermes Cloud no longer lists this agent at this address. Sign in to it again from Hermes Cloud.'), 'access')
     }
+    const epoch = this.epoch
     let subject = await this.accessToken()
-    if (!subject) throw this.signInAgain()
+    if (!subject) throw this.endedSince(epoch)
     for (let attempt = 0; ; attempt++) {
       try {
         const body = await this.post({
@@ -406,14 +415,14 @@ export class HermesCloud {
         if (error.code === 'invalid_target') throw this.accessLost()
         if ((error.code === 'invalid_grant' || error.status === 401) && attempt === 0) {
           const renewed = await this.accessToken(true, subject)
-          if (!renewed) throw this.signInAgain()
+          if (!renewed) throw this.endedSince(epoch)
           if (renewed !== subject) {
             subject = renewed
             continue
           }
         }
         if (error.code === 'invalid_grant' || error.status === 403) throw this.accessLost()
-        if (error.status === 401) throw this.signInAgain()
+        if (error.status === 401) throw this.endedSince(epoch)
         throw this.failure(error)
       }
     }

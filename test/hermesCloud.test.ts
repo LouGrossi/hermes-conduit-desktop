@@ -156,6 +156,19 @@ describe('Hermes Cloud', () => {
     expect(sent.length).toBe(before)
   })
 
+  it('ends a renewal a sign-out cut short as cancelled, not as a sign-in that ended', async () => {
+    const { storage } = memoryStorage(signedIn({}, { [AGENT_URL]: { agent: 'agent-1', at: Date.now() } }))
+    let cloud!: HermesCloud
+    const { fetchImpl } = portal(entry => {
+      if (!entry.body?.grant_type?.includes('token-exchange')) return undefined
+      cloud.signOut()
+      return json({ error: 'invalid_grant' }, 400)
+    })
+    cloud = new HermesCloud({ fetch: fetchImpl, storage, portal: PORTAL })
+    // 'failed' leaves the agent's grant alone; 'signIn' would forget it and ask to sign in to Hermes Cloud again.
+    await expect(cloud.agentGrant('agent-1', AGENT_URL)).rejects.toMatchObject({ kind: 'failed' })
+  })
+
   it('forgets a portal sign-in the portal refuses to renew', async () => {
     const { storage, state } = memoryStorage(signedIn({ expires_at: 1 }))
     const { fetchImpl } = portal(entry => (entry.body?.grant_type === 'refresh_token' ? json({ error: 'invalid_grant' }, 400) : undefined))
@@ -271,6 +284,40 @@ describe('a Hermes Cloud agent as a dashboard', () => {
     })
     const signingIn = connection.signIn({ url: AGENT_URL, method: 'oidc', cloudAgent: 'agent-1' })
     await new Promise(resolve => setTimeout(resolve, 0))
+    connection.cancelSignIn()
+    release()
+    const result = await signingIn
+    expect(result.ok).toBe(false)
+    expect(store.get?.(AGENT_URL) ?? undefined).toBeUndefined()
+  })
+
+  it('drops a Cloud sign-in cancelled after the grant lands, while it is still dialing', async () => {
+    const store = createHostList(() => {}, { hosts: [], active: null })
+    let release!: () => void
+    const ticketAsked = new Promise<void>(resolve => {
+      release = resolve
+    })
+    let asked!: () => void
+    const dialing = new Promise<void>(resolve => {
+      asked = resolve
+    })
+    const connection = new Connection({
+      fetch: async input => {
+        if (new URL(String(input)).pathname === '/api/auth/ws-ticket') {
+          asked()
+          await ticketAsked
+          return json({ ticket: 'ticket' })
+        }
+        return json({ ok: true })
+      },
+      store,
+      cloudGrant: async (agent: string) => ({ access_token: 'agent-bearer', refresh_token: '', expires_at: Math.floor(Date.now() / 1000) + 900, provider: 'hermes-cloud-agent', cloud_agent: agent }),
+      createSocket: () => new EventTarget() as unknown as WebSocketLike,
+      onStatus: () => {},
+      onEvent: () => {}
+    })
+    const signingIn = connection.signIn({ url: AGENT_URL, method: 'oidc', cloudAgent: 'agent-1' })
+    await dialing
     connection.cancelSignIn()
     release()
     const result = await signingIn
