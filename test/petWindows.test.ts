@@ -1,4 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { mkdtempSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { anchoredBounds, droppedBounds, inside, keptOn, keptPetsOut, petWindowHash, petWindowProfile, popsOut } from '../src/shared/petWindows'
 import { petsOutList, petsOutOn } from '../src/renderer/src/state/petsOutList'
 import { aimedPlace } from '../src/renderer/src/state/quickAskPlace'
@@ -273,7 +276,7 @@ describe('a popped-out pet strolling along the screen’s bottom', () => {
   })
 
   /** Pet windows on a hand-turned clock: `run()` fires the next tick after `ms`. */
-  function strolling() {
+  function strolling(placesPath?: string) {
     let now = 0
     const queue: { at: number; run: () => void }[] = []
     const tell = vi.fn()
@@ -284,6 +287,7 @@ describe('a popped-out pet strolling along the screen’s bottom', () => {
       tell,
       ask: vi.fn(),
       toggleApp: vi.fn(),
+      placesPath,
       stroll: {
         now: () => now,
         random: () => 0.9,
@@ -371,6 +375,21 @@ describe('a popped-out pet strolling along the screen’s bottom', () => {
     advance(40_000)
     expect(petWindows.wandering('furina')).toBe(true)
     expect(window.bounds.x).not.toBe(x)
+  })
+
+  it('is kept as put off the floor, and as strolling once let go on it and after a walk', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pets-'))
+    const path = join(dir, 'pet-windows.json')
+    const { petWindows, advance } = strolling(path)
+    const window = out(petWindows)
+    advance(2_000)
+    petWindows.drag(window.webContents as never, 'start', { x: 400, y: 850 })
+    petWindows.drag(window.webContents as never, 'end', { x: 900, y: 450 })
+    expect(JSON.parse(readFileSync(path, 'utf8')).furina.still).toBe(true)
+    petWindows.drag(window.webContents as never, 'start', { x: 900, y: 450 })
+    petWindows.drag(window.webContents as never, 'end', { x: 600, y: 830 })
+    advance(40_000)
+    expect(JSON.parse(readFileSync(path, 'utf8')).furina.still).toBeUndefined()
   })
 
   it('opens the chat of the reply it says', () => {

@@ -223,10 +223,11 @@ export function useAnsweringBots(
         setBots(current => (sameSteps(current, next) ? current : next))
         step.current = nextStep(step.current, next.size > 0)
         const now = new Map<string, readonly string[]>(busy.map(({ name, ids }) => [name, ids]))
-        // A registry that didn't answer this time says nothing about its bot: one answering before still is.
+        // A registry that didn't answer this time, or answered with rows that can't tell (#647), says nothing about
+        // its bot: one answering before still is.
         all.forEach((name, i) => {
           const before = was.current.get(name)
-          if (answers[i] === null && before && !now.has(name)) now.set(name, before)
+          if ((answers[i] === null || unscopedAnswer(answers[i])) && before && !now.has(name)) now.set(name, before)
         })
         for (const [name, ids] of was.current) if (!now.has(name)) onEnded.current?.(name, ids)
         was.current = now
