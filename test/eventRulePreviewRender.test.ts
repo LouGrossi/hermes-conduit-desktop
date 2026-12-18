@@ -119,3 +119,29 @@ it('keeps the sample while the platform is edited, until the fields change shape
   expect(previewPaneKey('slack')).toBe(previewPaneKey('email'))
   expect(previewPaneKey('webhook')).not.toBe(previewPaneKey('slack'))
 })
+
+it('sends the sample trimmed, without blank fields, and holds the fields while a test runs', async () => {
+  const { EventRulePreview, sentSample } = await import(/* @vite-ignore */ COMPONENT) as {
+    EventRulePreview: ComponentType<{ rule: EventRule; test: (rule: EventRule, sample: EventSample) => Promise<PreviewOutcome>; disabled: boolean }>
+    sentSample: (sample: EventSample) => EventSample
+  }
+  expect(sentSample({ sender: ' alice@acme.com ', place: '   ', text: 'Hi' })).toEqual({ sender: 'alice@acme.com', text: 'Hi' })
+  let answer: (outcome: PreviewOutcome) => void = () => {}
+  const test = vi.fn(() => new Promise<PreviewOutcome>(resolve => { answer = resolve }))
+  const rule = newRule('slack')
+  await act(() => root.render(createElement(EventRulePreview, { rule, test, disabled: false })))
+  const pane = node.querySelector('details')!
+  pane.open = true
+  const text = pane.querySelector('textarea')!
+  await act(() => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(text, '  Dispatch  ')
+    text.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  const button = [...pane.querySelectorAll('button')].find(b => b.textContent === 'Run Test')!
+  await act(async () => button.click())
+  expect(test).toHaveBeenCalledExactlyOnceWith(rule, { text: 'Dispatch' })
+  expect(text.disabled).toBe(true)
+  await act(async () => answer('match'))
+  expect(text.disabled).toBe(false)
+  expect(pane.querySelector('[role="status"]')?.textContent).toBe('This rule matches.')
+})

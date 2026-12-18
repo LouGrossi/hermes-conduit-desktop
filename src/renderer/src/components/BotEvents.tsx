@@ -382,6 +382,14 @@ export function previewPaneKey(source: string): string {
   return isWebhookSource(source) ? 'webhook' : 'chat'
 }
 
+/** The sample as it's sent: each field trimmed, as the rule's own typed lists are,
+ * and a blank one left out, so the matcher never reads spaces as a value. */
+export function sentSample(sample: EventSample): EventSample {
+  return Object.fromEntries(Object.entries(sample)
+    .map(([field, value]) => [field, (value ?? '').trim()])
+    .filter(([, value]) => value)) as EventSample
+}
+
 const PREVIEW_LABELS: Record<PreviewOutcome | 'failed', () => string> = {
   match: () => t('This rule matches.'),
   no_match: () => t('This rule does not match.'),
@@ -398,10 +406,11 @@ export function EventRulePreview({ rule, test, disabled }: {
   const [sample, setSample] = useState<EventSample>({})
   const [testing, setTesting] = useState(false)
   const [answer, setAnswer] = useState<{ key: string; outcome: PreviewOutcome | 'failed' } | null>(null)
-  const key = JSON.stringify([rule.id, ruleFields(rule), sample])
+  const sent = sentSample(sample)
+  const key = JSON.stringify([rule.id, ruleFields(rule), sent])
   const field = (key: keyof EventSample, label: string) => (
     <input type="text" autoComplete="off" aria-label={label} placeholder={label}
-      disabled={disabled} value={sample[key] ?? ''} maxLength={200}
+      disabled={disabled || testing} value={sample[key] ?? ''} maxLength={200}
       onChange={e => setSample(current => ({ ...current, [key]: e.target.value }))} />
   )
   const run = async () => {
@@ -409,7 +418,7 @@ export function EventRulePreview({ rule, test, disabled }: {
     setTesting(true)
     setAnswer(null)
     try {
-      setAnswer({ key, outcome: await test(rule, sample) })
+      setAnswer({ key, outcome: await test(rule, sent) })
     } catch {
       setAnswer({ key, outcome: 'failed' })
     } finally {
@@ -430,10 +439,10 @@ export function EventRulePreview({ rule, test, disabled }: {
       </>}
       {field('headline', t('Sample headline'))}
       <textarea aria-label={t('Sample message')} placeholder={t('Sample message')} autoComplete="off"
-        disabled={disabled} value={sample.text ?? ''} maxLength={1_500}
+        disabled={disabled || testing} value={sample.text ?? ''} maxLength={1_500}
         onChange={e => setSample(current => ({ ...current, text: e.target.value }))} />
       <div className="bot-hold-head">
-        <button className="secondary" disabled={disabled || testing || !Object.values(sample).some(value => value.trim())}
+        <button className="secondary" disabled={disabled || testing || !Object.keys(sent).length}
           onClick={() => void run()}>{testing ? t('Loading…') : t('Run Test')}</button>
         <span role="status">{answer?.key === key ? PREVIEW_LABELS[answer.outcome]() : ''}</span>
       </div>
