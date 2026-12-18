@@ -218,6 +218,40 @@ describe('Hermes Cloud', () => {
     expect(sent.length).toBe(before)
   })
 
+  it('keeps no wait for a 429 that lands after a sign-out (phone issue 4850)', async () => {
+    const { storage } = memoryStorage(signedIn({}, { [AGENT_URL]: { agent: 'agent-1', at: Date.now() } }))
+    let cloud!: HermesCloud
+    let limited = true
+    const { fetchImpl } = portal(entry => {
+      if (!entry.body?.grant_type?.includes('token-exchange') || !limited) return undefined
+      limited = false
+      cloud.signOut()
+      return json({ error: 'slow_down' }, 429, { 'Retry-After': '30' })
+    })
+    cloud = new HermesCloud({ fetch: fetchImpl, storage, portal: PORTAL })
+    await expect(cloud.agentGrant('agent-1', AGENT_URL)).rejects.toMatchObject({ kind: 'failed' })
+    // Signed in again: its exchange goes out at once.
+    storage.save(signedIn({}, { [AGENT_URL]: { agent: 'agent-1', at: Date.now() } }))
+    await expect(cloud.agentGrant('agent-1', AGENT_URL)).resolves.toMatchObject({ cloud_agent: 'agent-1' })
+  })
+
+  it('holds an exchange whose list was read while another request took a wait', async () => {
+    const { storage } = memoryStorage(signedIn({}, { [AGENT_URL]: { agent: 'agent-1', at: 0 } }))
+    let cloud!: HermesCloud
+    let other = true
+    const { fetchImpl, sent } = portal(entry => {
+      if (entry.path === '/api/agents' && other) {
+        other = false
+        // Another dashboard's exchange takes a wait while this list is out.
+        ;(cloud as unknown as { exchangeNotBefore: number }).exchangeNotBefore = Date.now() + 30_000
+      }
+      return undefined
+    })
+    cloud = new HermesCloud({ fetch: fetchImpl, storage, portal: PORTAL })
+    await expect(cloud.agentGrant('agent-1', AGENT_URL)).rejects.toMatchObject({ kind: 'busy' })
+    expect(sent.some(s => s.body?.grant_type?.includes('token-exchange'))).toBe(false)
+  })
+
   it('shows nothing for a list that fails after a sign-out (phone issue 4850)', async () => {
     const { storage } = memoryStorage(signedIn())
     let cloud!: HermesCloud
