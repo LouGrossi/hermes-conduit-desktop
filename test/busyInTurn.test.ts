@@ -351,6 +351,18 @@ describe('the Webapp names what it acts on', () => {
     expect(sent('session.redirect')[0]?.params).toMatchObject({ text: 'Look at this' })
   })
 
+  it('Interrupt on a queued message whose send fails hands its words back for the composer', async () => {
+    const hook = await runningChat()
+    answers['session.redirect'] = { ok: false, error: 'the gateway went away', code: 500 }
+    answers['prompt.submit'] = { ok: false, error: 'the gateway went away', code: 500 }
+    let left: string | null = 'unset'
+    await act(async () => {
+      left = await hook.result().interruptQueued({ admissionId: 'adm-9', inputId: '', text: 'do this instead', status: 'queued', sequence: 1, canSendNow: false, canEdit: false, steering: false })
+    })
+    expect(sent('prompt.cancel')[0]?.params).toMatchObject({ session_id: 'live-a', admission_id: 'adm-9' })
+    expect(left).toBe('do this instead')
+  })
+
   it('a queued message with no words stays queued: Interrupt sends nothing and cancels nothing', async () => {
     const hook = await runningChat()
     await act(async () => {
