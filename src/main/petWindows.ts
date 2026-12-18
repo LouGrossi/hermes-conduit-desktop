@@ -383,7 +383,7 @@ export class PetWindows {
     this.deps.load(window, petWindowHash(pet.profile))
   }
 
-  private keep(key: string, bounds: Rect, still = !!this.places[key]?.still): void {
+  private keep(key: string, bounds: Rect, still: boolean): void {
     this.places = { ...this.places, [key]: still ? { x: bounds.x, y: bounds.y, still: true } : { x: bounds.x, y: bounds.y } }
     const path = this.deps.placesPath
     if (!path) return

@@ -3021,8 +3021,14 @@ function Shell({
   const petsShown = usePetStore($petsShown)
   const petsSayReplies = usePetStore($petReplies)
   const petsOutHere = petsShown && petsOut.length > 0
-  // Their replies, read from their bots' own registries (only the bots on the dashboard on screen: the pets out are kept per computer).
-  const petReplies = usePetReplies(gateway.rpc, gateway.http, petsOutOn(petsOut, roster.bots), petsSayReplies && petsShown && connected)
+  // Their bots' work and replies, read from their own registries (only the bots on the dashboard on screen: the pets out are kept per computer).
+  const { replies: petReplies, working: petsWorking } = usePetReplies(
+    gateway.rpc,
+    gateway.http,
+    petsOutOn(petsOut, roster.bots),
+    petsShown && connected,
+    petsSayReplies
+  )
   const answering = useAnsweringBots(connected, answeringNames, turnsDone, stepTitle, { hiddenToo: petsOutHere })
   const runningProfiles = useMemo(() => {
     const names = new Set<string>(answering.keys())
@@ -3230,9 +3236,10 @@ function Shell({
         answering,
         waiting: waiting.rows,
         shown: { profile: shownPetBot, running, doing: liveDoingNow, failed: lastTurnFailed, requests: openRequests.length },
+        working: petsWorking,
         said: petSaidOut
       }),
-    [petsShown, petsOut, status.url, roster.bots, answering, waiting.rows, shownPetBot, running, liveDoingNow, lastTurnFailed, openRequests.length, petSaidOut]
+    [petsShown, petsOut, status.url, roster.bots, answering, waiting.rows, shownPetBot, running, liveDoingNow, lastTurnFailed, openRequests.length, petsWorking, petSaidOut]
   )
   const petsSent = useRef('')
   useEffect(() => {

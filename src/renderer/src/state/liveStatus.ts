@@ -181,6 +181,9 @@ export function useAnsweringBots(
   const titleRef = useRef(title)
   titleRef.current = title
   const hiddenToo = !!also.hiddenToo
+  // What's shown, so reads restarted by a turn's end (`nudge`) keep a bot whose registry didn't answer.
+  const shown = useRef(bots)
+  shown.current = bots
   useEffect(() => {
     step.current = 0
   }, [nudge])
@@ -193,8 +196,8 @@ export function useAnsweringBots(
     let timer: number | undefined
     // A legacy dashboard answers every profile with the same unscoped rows: one read is enough (#647).
     let legacy = false
-    // The last read's answer, so a registry that didn't answer this time keeps its bot as it was.
-    let last: ReadonlyMap<string, string | null> = new Map()
+    // The last read's answer (what's shown, across a restart), so a registry that didn't answer this time keeps its bot as it was.
+    let last: ReadonlyMap<string, string | null> = shown.current
     const read = async () => {
       if (!document.hidden || hiddenToo) {
         const all = registriesToRead(profileKey.split('\n'), legacy)

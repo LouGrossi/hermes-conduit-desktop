@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { renderHook, settle } from './hookHarness'
-import { PET_REPLY_POLL_MS, usePetReplies } from '../src/renderer/src/state/petReplies'
+import { PET_REPLY_POLL_MS, PET_REPLY_STALE_MS, usePetReplies } from '../src/renderer/src/state/petReplies'
 
 afterEach(() => vi.useRealTimers())
 
@@ -14,21 +14,137 @@ describe("a desktop pet's reply", () => {
     const http = vi.fn((_method: string, path: string) =>
       Promise.resolve(path.startsWith('/api/sessions/stored-1/') ? { messages: [{ role: 'assistant', content: 'All done.', row_id: 4 }] } : { messages: [] })
     )
-    const h = renderHook((on: boolean) => usePetReplies(rpc, http, ['Furina'], on), true)
+    const h = renderHook((on: boolean) => usePetReplies(rpc, http, ['Furina'], true, on), true)
     await settle()
     expect(rpc).toHaveBeenCalledWith('session.active_list', { profile: 'Furina' })
-    expect(h.result().size).toBe(0)
+    expect(h.result().replies.size).toBe(0)
+    // Its pet stands still while its bot works.
+    expect([...h.result().working]).toEqual(['furina'])
     working = false
     await act(async () => {
       vi.advanceTimersByTime(PET_REPLY_POLL_MS)
     })
     await settle()
     await settle()
-    expect(h.result().get('furina')).toMatchObject({ text: 'All done.', chat: { id: 'stored-1', profile: 'Furina' } })
-    // Turned off: the line goes, and nothing more is read.
+    expect(h.result().replies.get('furina')).toMatchObject({ text: 'All done.', chat: { id: 'stored-1', profile: 'Furina' } })
+    expect(h.result().working.size).toBe(0)
+    // Replies turned off: the line goes, while the bot is still read for its work.
     h.rerender(false)
     await settle()
-    expect(h.result().size).toBe(0)
+    expect(h.result().replies.size).toBe(0)
+    working = true
+    await act(async () => {
+      vi.advanceTimersByTime(PET_REPLY_POLL_MS)
+    })
+    await settle()
+    expect([...h.result().working]).toEqual(['furina'])
+    h.unmount()
+  })
+
+  it("reads the bot's next chat when the first one's turn ended on no words", async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    let working = true
+    const rpc = vi.fn(() =>
+      Promise.resolve({
+        sessions: working
+          ? [
+              { id: 'rt-1', session_key: 'stored-1', status: 'working', source: 'tui' },
+              { id: 'rt-2', session_key: 'stored-2', status: 'working', source: 'tui' }
+            ]
+          : []
+      })
+    )
+    const http = vi.fn((_method: string, path: string) =>
+      Promise.resolve(
+        path.startsWith('/api/sessions/rt-1/')
+          ? { messages: [{ role: 'user', content: 'Hi', row_id: 2 }] }
+          : path.startsWith('/api/sessions/stored-2/')
+            ? { messages: [{ role: 'assistant', content: 'Second chat done.', row_id: 8 }] }
+            : { messages: [] }
+      )
+    )
+    const h = renderHook(() => usePetReplies(rpc, http, ['Furina'], true, true), undefined)
+    await settle()
+    working = false
+    await act(async () => {
+      vi.advanceTimersByTime(PET_REPLY_POLL_MS)
+    })
+    for (let i = 0; i < 6; i++) await settle()
+    expect(h.result().replies.get('furina')).toMatchObject({ text: 'Second chat done.', chat: { id: 'stored-2' } })
+    h.unmount()
+  })
+
+  it("says nothing for a turn whose end was seen only after its registry went unanswered past the limit", async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    let state: 'working' | 'down' | 'idle' = 'working'
+    const rpc = vi.fn(() =>
+      state === 'down'
+        ? Promise.reject(new Error('gateway restarting'))
+        : Promise.resolve({ sessions: state === 'working' ? [{ id: 'rt-1', session_key: 'stored-1', status: 'working', source: 'tui' }] : [] })
+    )
+    const http = vi.fn(() => Promise.resolve({ messages: [{ role: 'assistant', content: 'Old words.', row_id: 4 }] }))
+    const h = renderHook(() => usePetReplies(rpc, http, ['Furina'], true, true), undefined)
+    await settle()
+    state = 'down'
+    for (let i = 0; i <= PET_REPLY_STALE_MS / PET_REPLY_POLL_MS; i++) {
+      await act(async () => {
+        vi.advanceTimersByTime(PET_REPLY_POLL_MS)
+      })
+      await settle()
+    }
+    // Still held as working through the failed reads.
+    expect([...h.result().working]).toEqual(['furina'])
+    state = 'idle'
+    await act(async () => {
+      vi.advanceTimersByTime(PET_REPLY_POLL_MS)
+    })
+    for (let i = 0; i < 4; i++) await settle()
+    expect(h.result().working.size).toBe(0)
+    expect(http).not.toHaveBeenCalled()
+    expect(h.result().replies.size).toBe(0)
+    h.unmount()
+  })
+
+  it("lets a newer turn's end say its reply over an older one still being read", async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    let answering: string[] = ['a']
+    const rpc = vi.fn(() =>
+      Promise.resolve({ sessions: answering.map(id => ({ id: `rt-${id}`, session_key: id, status: 'working', source: 'tui' })) })
+    )
+    let releaseA: (value: unknown) => void = () => {}
+    const http = vi.fn((_method: string, path: string) =>
+      path.startsWith('/api/sessions/rt-a/')
+        ? new Promise(resolve => {
+            releaseA = resolve
+          })
+        : Promise.resolve(
+            path.startsWith('/api/sessions/rt-b/') ? { messages: [{ role: 'assistant', content: 'Newer words.', row_id: 9 }] } : { messages: [] }
+          )
+    )
+    const h = renderHook(() => usePetReplies(rpc, http, ['Furina'], true, true), undefined)
+    await settle()
+    // Chat a's turn ends; its rows are slow to come.
+    answering = []
+    await act(async () => {
+      vi.advanceTimersByTime(PET_REPLY_POLL_MS)
+    })
+    await settle()
+    expect(http).toHaveBeenCalledTimes(1)
+    // Then a turn in chat b starts and ends.
+    answering = ['b']
+    await act(async () => {
+      vi.advanceTimersByTime(PET_REPLY_POLL_MS)
+    })
+    await settle()
+    answering = []
+    await act(async () => {
+      vi.advanceTimersByTime(PET_REPLY_POLL_MS)
+    })
+    for (let i = 0; i < 4; i++) await settle()
+    expect(h.result().replies.get('furina')).toMatchObject({ text: 'Newer words.' })
+    await act(async () => releaseA({ messages: [{ role: 'assistant', content: 'Older words.', row_id: 3 }] }))
+    for (let i = 0; i < 4; i++) await settle()
+    expect(h.result().replies.get('furina')).toMatchObject({ text: 'Newer words.' })
     h.unmount()
   })
 })
