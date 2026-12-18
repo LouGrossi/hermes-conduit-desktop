@@ -26,10 +26,12 @@ export function useBots(connected: boolean, host = '', { withSessions = true }: 
       const body = await gateway.rpc('profiles.list', withSessions ? { include_sessions: true } : {})
       const roster = rosterFromProfiles(body)
       names.current = [...roster.bots, ...roster.hidden].map(bot => bot.name)
-      void recheckAvatars(host, names.current, { force: true }).then(moved => {
-        // A picture added or taken away on the host: the roster's has_avatar is read again.
-        if (moved) void load()
-      })
+      void recheckAvatars(host, names.current, { force: true })
+        .then(moved => {
+          // A picture added or taken away on the host: the roster's has_avatar is read again.
+          if (moved) void load()
+        })
+        .catch(() => {})
       if (withSessions && keepsFor(host)) keptRosters.set(host, { bots: roster.bots, hidden: roster.hidden, protocol: roster.protocol, at: Date.now() })
       setBots(roster.bots)
       setHidden(roster.hidden)
@@ -52,9 +54,11 @@ export function useBots(connected: boolean, host = '', { withSessions = true }: 
     // Hermes says nothing when a picture's file changes, so its revision is asked on a round while the window shows.
     const round = setInterval(() => {
       if (document.visibilityState !== 'visible' || names.current.length === 0) return
-      void recheckAvatars(host, names.current).then(moved => {
-        if (moved) void load()
-      })
+      void recheckAvatars(host, names.current)
+        .then(moved => {
+          if (moved) void load()
+        })
+        .catch(() => {})
     }, AVATAR_RECHECK_MS)
     return () => {
       off()
@@ -74,6 +78,12 @@ let avatarHost = ''
 
 /** The faces read for dashboards no longer saved go. */
 export function forgetAvatarHosts(hosts: readonly string[]): void {
+  for (const host of [...revisionsAskedAt.keys(), ...revisionsMissing]) {
+    if (!hosts.includes(host)) {
+      revisionsAskedAt.delete(host)
+      revisionsMissing.delete(host)
+    }
+  }
   for (const key of [...avatarCache.keys(), ...avatarValues.keys()]) {
     if (!hosts.includes(key.slice(0, key.indexOf('\u0000')))) {
       avatarCache.delete(key)
@@ -124,7 +134,9 @@ const revisionsMissing = new Set<string>()
  * `force`: a roster read asks even just after a round did.
  */
 export async function recheckAvatars(host: string, names: readonly string[], { force = false } = {}): Promise<boolean> {
-  if (names.length === 0 || host !== avatarHost || revisionsMissing.has(host)) return false
+  // A window that never names its dashboard (a chat window, Quick Ask, a docked chat or Pulse) keeps its pictures
+  // under '', and asks its own connection, which is `host`'s.
+  if (names.length === 0 || (avatarHost && host !== avatarHost) || revisionsMissing.has(host)) return false
   const now = Date.now()
   if (!force && now - (revisionsAskedAt.get(host) ?? -Infinity) < AVATAR_RECHECK_MS / 2) return false
   revisionsAskedAt.set(host, now)
@@ -136,8 +148,8 @@ export async function recheckAvatars(host: string, names: readonly string[], { f
     return false
   }
   // Another dashboard shown meanwhile: its pictures aren't these.
-  if (host !== avatarHost) return false
-  return avatarRevisionsMoved(host, body)
+  if (avatarHost && host !== avatarHost) return false
+  return avatarRevisionsMoved(avatarHost, body)
 }
 
 /** Takes an answer's revisions; a picture whose revision moved is read again. True when one came or went. */

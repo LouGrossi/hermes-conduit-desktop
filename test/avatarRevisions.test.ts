@@ -91,6 +91,21 @@ describe("a bot's picture changed on the host (desktop issue 2086)", () => {
     hook.unmount()
   })
 
+  it('works in a window that never names its dashboard (a chat window, Quick Ask)', async () => {
+    setAvatarHost('')
+    const hook = renderHook(() => useBots(true, 'https://far.example', { withSessions: false }), undefined)
+    await settle()
+    await readAvatar('furina')
+    expect(pictureReads).toBe(1)
+    revision = 'webp:9:99'
+    vi.advanceTimersByTime(AVATAR_RECHECK_MS)
+    await settle()
+    expect(changed).toEqual(['furina'])
+    await readAvatar('furina')
+    expect(pictureReads).toBe(2)
+    hook.unmount()
+  })
+
   it("stops asking a dashboard whose plugin hasn't the route", async () => {
     const dashboard = `d${Math.random()}`
     setAvatarHost(dashboard)
