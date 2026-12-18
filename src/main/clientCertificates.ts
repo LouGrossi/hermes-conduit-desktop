@@ -287,6 +287,7 @@ function leafFirst(certs: string[], key: string, passphrase?: string): string[] 
   } catch {
     // An unreadable key fails in describe() with its own reason.
   }
-  if (leaf < 0) leaf = parsed.findIndex(cert => !parsed.some(other => other !== cert && other.checkIssued(cert)))
+  // x.checkIssued(y) is whether x issued y: the leaf is the one that issued none of the others.
+  if (leaf < 0) leaf = parsed.findIndex(cert => !parsed.some(other => other !== cert && cert.checkIssued(other)))
   return leaf <= 0 ? certs : [certs[leaf], ...certs.filter((_, i) => i !== leaf)]
 }

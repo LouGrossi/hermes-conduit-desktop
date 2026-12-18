@@ -30,7 +30,7 @@ import type { HostProbe, SignInMethod } from '../shared/ipc'
 import { t } from '../shared/i18n'
 import { isLoopbackHost } from '../shared/browserAddress'
 import { httpsIssue, proxyFetch, type ProxyHeaders } from './proxyHeaders'
-import { askedForClientCertificate, certificateFetch, type ClientCertificate } from './clientCertificates'
+import { askedForClientCertificate, certificateFetch, presentsCertificate, type ClientCertificate } from './clientCertificates'
 import { accessDeniedMessage, connectionFailureKind, connectionFailureMessage, troubleshootingTopic } from './connectionFailure'
 
 export type Fetch = typeof fetch
@@ -70,6 +70,19 @@ export class AuthError extends Error {
  * this machine and private addresses, IPv6 ones included, https otherwise), no trailing slash,
  * query or fragment. A path prefix (a reverse proxy's `/hermes`) is kept.
  */
+/**
+ * Whether an address typed in Connection Setup is the saved host's own host
+ * and port, over HTTPS: only then does the probe present the saved client
+ * certificate, which is never presented to another server.
+ */
+export function sameCertificateAddress(typed: string, saved: string): boolean {
+  try {
+    return presentsCertificate(normalizeBaseUrl(typed), saved)
+  } catch {
+    return false
+  }
+}
+
 export function normalizeBaseUrl(input: string): string {
   let text = input.trim()
   if (!text) throw new AuthError(t('Enter your dashboard address.'))

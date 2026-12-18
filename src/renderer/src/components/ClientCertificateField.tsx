@@ -42,6 +42,7 @@ export function ClientCertificateField({
     } catch {
       setError(t('Conduit couldn’t read this certificate. Choose a .p12 or .pfx file, or a PEM certificate and its key.'))
       setFiles(null)
+      setPassphrase('')
       return
     } finally {
       setReading(false)
@@ -54,7 +55,10 @@ export function ClientCertificateField({
       return
     }
     setError(result.error)
-    setFiles(result.reason === 'passphrase' && result.files.length ? result.files : null)
+    const retry = result.reason === 'passphrase' && result.files.length > 0
+    setFiles(retry ? result.files : null)
+    // A password typed for this file isn't offered to the next one.
+    if (!retry) setPassphrase('')
   }
 
   return (
