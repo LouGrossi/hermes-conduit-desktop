@@ -74668,5 +74668,35 @@
     "tr": "Diktenin sürekli yanlış anladığı şeyler ve kastettiğin. Hangi motor duymuş olursa olsun, sözcükler mesaja girmeden düzeltilir ve aramalara da bildirilir. Göndermeden önce dikte edilen sözcükleri düzelttiğinde Conduit düzeltmeyi hatırlamayı önerir.",
     "zh-Hans": "听写总是听错的词，以及你的本意。无论哪个引擎听到，文字进入消息前都会被更正，通话也会知道。发送前更正听写的文字时，Conduit 会提议记住这次更正。",
     "zh-Hant": "聽寫總是聽錯的詞，以及你的本意。無論哪個引擎聽到，文字進入訊息前都會被更正，通話也會知道。傳送前更正聽寫的文字時，Conduit 會提議記住這次更正。"
+  },
+  "Wander Along the Bottom": {
+    "de": "Unten entlang streifen",
+    "es": "Pasear por la parte inferior",
+    "fr": "Se promener en bas de l’écran",
+    "id": "Berkeliaran di Bagian Bawah",
+    "it": "Passeggia lungo il fondo",
+    "ja": "画面の下を歩き回る",
+    "ko": "화면 아래를 돌아다니기",
+    "pl": "Spaceruj po dole ekranu",
+    "pt-BR": "Passear pela parte de baixo",
+    "ru": "Гулять по низу экрана",
+    "tr": "Ekranın altında dolaş",
+    "zh-Hans": "沿屏幕底部闲逛",
+    "zh-Hant": "沿螢幕底部閒逛"
+  },
+  "Show replies in the bubble of a pet out on the desktop": {
+    "de": "Antworten in der Sprechblase eines Mascottchens auf dem Schreibtisch zeigen",
+    "es": "Mostrar las respuestas en el bocadillo de una mascota en el escritorio",
+    "fr": "Afficher les réponses dans la bulle d’un compagnon sur le bureau",
+    "id": "Tampilkan balasan di gelembung peliharaan di desktop",
+    "it": "Mostra le risposte nel fumetto di un animaletto sulla scrivania",
+    "ja": "デスクトップに出したペットの吹き出しに返信を表示",
+    "ko": "데스크톱에 꺼낸 펫의 말풍선에 답장 표시",
+    "pl": "Pokazuj odpowiedzi w dymku zwierzątka na pulpicie",
+    "pt-BR": "Mostrar respostas no balão de um pet na área de trabalho",
+    "ru": "Показывать ответы в облачке питомца на рабочем столе",
+    "tr": "Masaüstündeki evcil hayvanın balonunda yanıtları göster",
+    "zh-Hans": "在桌面上的宠物气泡中显示回复",
+    "zh-Hant": "在桌面上的寵物氣泡中顯示回覆"
   }
 }

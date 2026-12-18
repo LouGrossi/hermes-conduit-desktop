@@ -20971,6 +20971,19 @@ html[data-window='pet'][data-platform='linux'] body {
   background: var(--composer);
   font-size: 13px;
 }
+/* A bot's reply in its desktop pet's bubble (petReplies.ts): a click opens its chat. */
+.pet-window-bubble .pet-reply {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.pet-window-bubble .pet-reply:hover {
+  text-decoration: underline;
+}
 /* What the bot says through its pet (conduit_pet_say), in its tone. */
 .pet-said.error,
 .pet-said.error span {

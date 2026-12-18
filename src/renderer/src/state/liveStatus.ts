@@ -171,18 +171,29 @@ export function useAnsweringBots(
   active: boolean,
   profiles: readonly string[],
   nudge: unknown,
-  title: (step: LiveStep) => string | null
+  title: (step: LiveStep) => string | null,
+  /**
+   * `hiddenToo`: read on while the window is hidden (a pet out on the desktop shows its bot's work then);
+   * `onEnded`: a bot that was answering stopped, with the ids its chats had (a pet's reply bubble reads the reply).
+   */
+  also: { hiddenToo?: boolean; onEnded?: (name: string, ids: readonly string[]) => void } = {}
 ): ReadonlyMap<string, string | null> {
   const [bots, setBots] = useState<ReadonlyMap<string, string | null>>(() => new Map())
   const profileKey = profiles.join('\n')
   const step = useRef(0)
   const titleRef = useRef(title)
   titleRef.current = title
+  const onEnded = useRef(also.onEnded)
+  onEnded.current = also.onEnded
+  const hiddenToo = !!also.hiddenToo
+  // Who was answering at the last read, with their chats' ids, to tell who stopped (kept as the reads restart).
+  const was = useRef(new Map<string, readonly string[]>())
   useEffect(() => {
     step.current = 0
   }, [nudge])
   useEffect(() => {
     if (!active || !profileKey) {
+      was.current = new Map()
       setBots(current => (current.size ? new Map() : current))
       return
     }
@@ -191,7 +202,7 @@ export function useAnsweringBots(
     // A legacy dashboard answers every profile with the same unscoped rows: one read is enough (#647).
     let legacy = false
     const read = async () => {
-      if (!document.hidden) {
+      if (!document.hidden || hiddenToo) {
         const all = registriesToRead(profileKey.split('\n'), legacy)
         const answers = await Promise.all(
           all.map(name => gateway.rpc('session.active_list', name !== 'default' ? { profile: name } : {}).then(r => r, () => null))
@@ -211,6 +222,9 @@ export function useAnsweringBots(
         })
         setBots(current => (sameSteps(current, next) ? current : next))
         step.current = nextStep(step.current, next.size > 0)
+        const now = new Map(busy.map(({ name, ids }) => [name, ids] as const))
+        for (const [name, ids] of was.current) if (!now.has(name)) onEnded.current?.(name, ids)
+        was.current = now
       }
       timer = window.setTimeout(() => void read(), legacy ? POLL_STEPS_MS[POLL_STEPS_MS.length - 1] : POLL_STEPS_MS[step.current])
     }
@@ -219,7 +233,7 @@ export function useAnsweringBots(
       live = false
       window.clearTimeout(timer)
     }
-  }, [active, profileKey, nudge])
+  }, [active, profileKey, nudge, hiddenToo])
   return bots
 }
 

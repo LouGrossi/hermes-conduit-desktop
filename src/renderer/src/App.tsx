@@ -105,6 +105,7 @@ import { $petsOut, $petsShown, dockPet, forgetPets, takeDropPoint, useStore as u
 import { petsOutList, petsOutOn } from './state/petsOutList'
 import { usePetsOutWhileShellGone } from './state/petsOutShell'
 import { usePetSaid } from './state/petSaid'
+import { $petReplies, petLines, usePetReplies } from './state/petReplies'
 import { petOutKey } from '@shared/petWindows'
 import { lastReplyOf } from './state/transcriptReads'
 import { useRevealRow } from './state/revealRow'
@@ -3018,7 +3019,13 @@ function Shell({
   // Every bot answering in some chat, the open one's at once (Eric, 2026-11-26: not only the chat open).
   const answeringNames = useMemo(() => botNames.slice(0, 24), [botNames])
   // ...with the step each is on there, from the plugin (the open chat's own comes live below).
-  const answering = useAnsweringBots(connected, answeringNames, turnsDone, stepTitle)
+  // Pets popped out on the desktop show their bots' work, lines and replies while the window is hidden too.
+  const petsOut = usePetStore($petsOut)
+  const petsShown = usePetStore($petsShown)
+  const petsSayReplies = usePetStore($petReplies)
+  const petsOutHere = petsShown && petsOut.length > 0
+  const petReplies = usePetReplies(gateway.http, petsOut, petsSayReplies && petsShown && connected)
+  const answering = useAnsweringBots(connected, answeringNames, turnsDone, stepTitle, { hiddenToo: petsOutHere, onEnded: petReplies.ended })
   const runningProfiles = useMemo(() => {
     const names = new Set<string>(answering.keys())
     if (running && selected.profile) names.add(selected.profile)
@@ -3206,13 +3213,12 @@ function Shell({
   )
   const expiredQuestions = useExpiredQuestions(chat.liveId)
   // Pets popped out of the window (pets stage 2): each one's window hears its bot's name, work and waits, as they change.
-  const petsOut = usePetStore($petsOut)
-  const petsShown = usePetStore($petsShown)
   const shownPetBot = selected.profile ?? chatProfile ?? 'default'
   // What the on-screen bot and the popped-out ones say through their pets (the plugin's conduit_pet_say). The pets out
   // are kept per computer, so only those whose bots are on the dashboard on screen are asked it.
   const petSaidBots = useMemo(() => [shownPetBot, ...petsOutOn(petsOut, roster.bots)], [shownPetBot, petsOut, roster.bots])
-  const petSaid = usePetSaid(status.url ?? '', petSaidBots, petsShown && connected)
+  const petSaid = usePetSaid(status.url ?? '', petSaidBots, petsShown && connected, false, petsOutHere)
+  const petSaidOut = useMemo(() => petLines(petSaid, petReplies.replies), [petSaid, petReplies.replies])
   // A docked far chat's bot's line, read from its own dashboard for the pet over it.
   const dockedPetBot = dockedChat?.profile ?? 'default'
   const dockedPetBots = useMemo(() => [dockedPetBot], [dockedPetBot])
@@ -3226,9 +3232,9 @@ function Shell({
         answering,
         waiting: waiting.rows,
         shown: { profile: shownPetBot, running, doing: liveDoingNow, failed: lastTurnFailed, requests: openRequests.length },
-        said: petSaid
+        said: petSaidOut
       }),
-    [petsShown, petsOut, status.url, roster.bots, answering, waiting.rows, shownPetBot, running, liveDoingNow, lastTurnFailed, openRequests.length, petSaid]
+    [petsShown, petsOut, status.url, roster.bots, answering, waiting.rows, shownPetBot, running, liveDoingNow, lastTurnFailed, openRequests.length, petSaidOut]
   )
   const petsSent = useRef('')
   useEffect(() => {
@@ -3248,6 +3254,11 @@ function Shell({
       window.conduit.onPetAction?.(action => {
         if (action.what === 'dock') dockPet(action.profile, action.at)
         else if (action.what === 'needs') setSection('needs')
+        else if (action.what === 'open') {
+          // A pet's reply line: the chat the reply is in.
+          setSection('chats')
+          setSelected({ id: action.chat, profile: action.profile })
+        }
       }),
     []
   )

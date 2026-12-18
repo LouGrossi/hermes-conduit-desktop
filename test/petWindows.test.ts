@@ -265,3 +265,107 @@ describe('what a bot says through its pet', () => {
     expect(pet!.said).toEqual({ id: 'a', text: 'On it', until: 10 })
   })
 })
+
+describe('a popped-out pet strolling along the screen’s bottom', () => {
+  beforeEach(() => {
+    electron.windows.length = 0
+    electron.loads.length = 0
+  })
+
+  /** Pet windows on a hand-turned clock: `run()` fires the next tick after `ms`. */
+  function strolling() {
+    let now = 0
+    const queue: { at: number; run: () => void }[] = []
+    const tell = vi.fn()
+    const petWindows = new PetWindows({
+      preload: '/preload.js',
+      load: (_window, hash) => electron.loads.push(hash),
+      mainWindow: () => null,
+      tell,
+      ask: vi.fn(),
+      toggleApp: vi.fn(),
+      stroll: {
+        now: () => now,
+        random: () => 0.9,
+        later: (run, ms) => {
+          const item = { at: now + ms, run }
+          queue.push(item)
+          return () => queue.splice(queue.indexOf(item), 1)
+        }
+      }
+    })
+    const advance = (ms: number) => {
+      const end = now + ms
+      for (;;) {
+        queue.sort((a, b) => a.at - b.at)
+        const next = queue[0]
+        if (!next || next.at > end) break
+        queue.shift()
+        now = next.at
+        next.run()
+      }
+      now = end
+    }
+    return { petWindows, advance, tell, pending: () => queue.length }
+  }
+
+  const pet = { profile: 'furina', botTitle: 'Furina', host, activity: {}, needs: 0, at: { x: 400, y: 300 } }
+
+  function out(petWindows: PetWindows) {
+    petWindows.set([pet])
+    const window = electron.windows[0]!
+    window.setBounds.mockImplementation((bounds: { x: number; y: number; width: number; height: number }) => {
+      window.bounds = bounds
+    })
+    window.bounds = { x: 360, y: 255, width: 80, height: 90 }
+    petWindows.size(window.webContents as never, { width: 80, height: 90 })
+    return window
+  }
+
+  it('falls to the floor once popped out, then walks a stretch and tells its page which way', () => {
+    const { petWindows, advance } = strolling()
+    const window = out(petWindows)
+    expect(petWindows.wandering('furina')).toBe(true)
+    advance(2_000)
+    expect(window.bounds.y).toBe(810)
+    advance(20_000)
+    expect(window.bounds.x).not.toBe(360)
+    const walks = window.webContents.sent.filter(sent => sent.channel === IPC.petWindowWalk).map(sent => sent.args[0])
+    expect(walks).toContain(1)
+  })
+
+  it('stands still while its page asks, and strolls on after', () => {
+    const { petWindows, advance } = strolling()
+    const window = out(petWindows)
+    petWindows.hold(window.webContents as never, true)
+    advance(30_000)
+    expect(window.bounds).toEqual({ x: 360, y: 255, width: 80, height: 90 })
+    petWindows.hold(window.webContents as never, false)
+    advance(2_000)
+    expect(window.bounds.y).toBe(810)
+  })
+
+  it('stays where it was put off the floor, and strolls again when let go on it', () => {
+    const { petWindows, advance, pending } = strolling()
+    const window = out(petWindows)
+    advance(2_000)
+    petWindows.drag(window.webContents as never, 'start', { x: 400, y: 850 })
+    petWindows.drag(window.webContents as never, 'end', { x: 900, y: 450 })
+    expect(petWindows.wandering('furina')).toBe(false)
+    const put = { ...window.bounds }
+    advance(60_000)
+    expect(window.bounds).toEqual(put)
+    expect(pending()).toBe(0)
+    petWindows.drag(window.webContents as never, 'start', { x: 900, y: 450 })
+    petWindows.drag(window.webContents as never, 'end', { x: 600, y: 830 })
+    expect(petWindows.wandering('furina')).toBe(true)
+  })
+
+  it('opens the chat of the reply it says', () => {
+    const { petWindows, tell } = strolling()
+    const window = out(petWindows)
+    petWindows.set([{ ...pet, said: { id: 'r', text: 'Done!', until: 1e15, chat: { id: 'stored-1', profile: 'furina' } } }])
+    petWindows.act(window.webContents as never, 'open')
+    expect(tell).toHaveBeenCalledWith({ profile: 'furina', what: 'open', chat: 'stored-1' })
+  })
+})
