@@ -449,12 +449,17 @@ export function useKeptCanDisband(kept: readonly KeptHost[], on: boolean): Reado
   // A host whose read failed is asked again a little later, alone, keeping what it said last meanwhile; one whose
   // Hermes has no `groups.capabilities` is answered for good (DeepSeek on #2046).
   const [retry, setRetry] = useState<{ live: string; urls: readonly string[] } | null>(null)
+  // A retry narrows one read only, the one its timer starts: a host leaving and coming back, or the list shown
+  // again, asks every host afresh (DeepSeek on #2047).
+  const retried = useRef<object | null>(null)
   useEffect(() => {
     if (!on || !live) return
     let stopped = false
     let timer: ReturnType<typeof setTimeout> | undefined
     const urls = live.split('\n')
-    const asked = retry?.live === live ? urls.filter(url => retry.urls.includes(url)) : urls
+    const narrowed = retry !== null && retry.live === live && retried.current !== retry
+    retried.current = retry
+    const asked = narrowed ? urls.filter(url => retry.urls.includes(url)) : urls
     void Promise.all(
       asked.map(async url => {
         const outcome: RpcOutcome = await window.conduit.keptRpc(url, 'groups.capabilities', {}).catch(() => ({ ok: false as const, error: '' }))
