@@ -422,6 +422,8 @@ export class HermesCloud {
         })
         const token = body.access_token
         if (!bearerToken(token)) throw new CloudError(t('Hermes Cloud answered without a sign-in for this agent.'), 'failed')
+        // A grant answering a request sent before a sign-out or sign-in is nobody's either.
+        if (epoch !== this.epoch) throw this.endedSince(epoch)
         return {
           access_token: token,
           refresh_token: '',
@@ -430,9 +432,10 @@ export class HermesCloud {
           cloud_agent: agent
         }
       } catch (error) {
-        if (!(error instanceof PortalHttpError)) throw this.failure(error)
+        if (error instanceof CloudError) throw error
         // An answer to a request sent before a sign-out or sign-in is nobody's, whatever it says.
-        if (epoch !== this.epoch) throw new CloudError(t('Sign-in was cancelled.'), 'failed')
+        if (epoch !== this.epoch) throw this.endedSince(epoch)
+        if (!(error instanceof PortalHttpError)) throw this.failure(error)
         if (error.status === 429 || error.code === 'slow_down') throw this.portalLimited(error, epoch)
         if (error.code === 'invalid_target') throw this.accessLost()
         if ((error.code === 'invalid_grant' || error.status === 401) && attempt === 0) {
@@ -462,8 +465,10 @@ export class HermesCloud {
    */
   private portalLimited(error: PortalHttpError, epoch: number): CloudError {
     if (epoch !== this.epoch) return new CloudError(t('Sign-in was cancelled.'), 'failed')
-    const seconds = retrySeconds(error.retryAfter, this.nowMs())
-    this.exchangeNotBefore = this.nowMs() + seconds * 1000
+    // A shorter answer never cuts a wait already asked for: the longer one stands, and what's left of it is said.
+    const asked = this.nowMs() + retrySeconds(error.retryAfter, this.nowMs()) * 1000
+    this.exchangeNotBefore = Math.max(this.exchangeNotBefore, asked)
+    const seconds = Math.max(Math.ceil((this.exchangeNotBefore - this.nowMs()) / 1000), 1)
     return new CloudError(t('Hermes Cloud asked Conduit to wait {seconds} s before connecting again.', { seconds }), 'busy', seconds)
   }
 

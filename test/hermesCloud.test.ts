@@ -247,6 +247,32 @@ describe('Hermes Cloud', () => {
     await expect(cloud.agentGrant('agent-1', AGENT_URL)).rejects.toMatchObject({ kind: 'failed' })
   })
 
+  it('cancels a grant the portal gives after a sign-out (phone #4890 review)', async () => {
+    const { storage } = memoryStorage(signedIn({}, { [AGENT_URL]: { agent: 'agent-1', at: Date.now() } }))
+    let cloud!: HermesCloud
+    const { fetchImpl } = portal(entry => {
+      if (!entry.body?.grant_type?.includes('token-exchange')) return undefined
+      cloud.signOut()
+      return undefined
+    })
+    cloud = new HermesCloud({ fetch: fetchImpl, storage, portal: PORTAL })
+    await expect(cloud.agentGrant('agent-1', AGENT_URL)).rejects.toMatchObject({ kind: 'failed' })
+  })
+
+  it('never lets a shorter Retry-After cut a wait already asked for (phone #4890 review)', async () => {
+    const { storage } = memoryStorage(signedIn({}, { [AGENT_URL]: { agent: 'agent-1', at: Date.now() } }))
+    const waits = ['30', '5']
+    const { fetchImpl } = portal(entry => {
+      if (!entry.body?.grant_type?.includes('token-exchange')) return undefined
+      return json({ error: 'slow_down' }, 429, { 'Retry-After': waits.shift() ?? '5' })
+    })
+    const cloud = new HermesCloud({ fetch: fetchImpl, storage, portal: PORTAL })
+    const results = await Promise.allSettled([cloud.agentGrant('agent-1', AGENT_URL), cloud.agentGrant('agent-1', AGENT_URL)])
+    const seconds = results.map(result => (result.status === 'rejected' ? (result.reason as { retryIn?: number }).retryIn : undefined))
+    expect(seconds.every(wait => wait !== undefined && wait >= 29)).toBe(true)
+    await expect(cloud.agentGrant('agent-1', AGENT_URL)).rejects.toMatchObject({ kind: 'busy' })
+  })
+
   it('holds the retry after a renewed token when another request took a wait meanwhile', async () => {
     const { storage } = memoryStorage(signedIn({}, { [AGENT_URL]: { agent: 'agent-1', at: Date.now() } }))
     let cloud!: HermesCloud
