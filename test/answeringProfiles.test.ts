@@ -134,12 +134,12 @@ describe('bots answering in any chat, and what they are doing there', () => {
     const { stepTitle } = await import('../src/renderer/src/state/liveDoing')
     let seen: ReadonlyMap<string, string | null> = new Map()
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
-    function Probe() {
-      seen = useAnsweringBots(true, ['furina'], 0, stepTitle, { hiddenToo: true })
+    function Probe({ nudge }: { nudge: number }) {
+      seen = useAnsweringBots(true, ['furina'], nudge, stepTitle, { hiddenToo: true })
       return null
     }
     const root = createRoot(document.createElement('div'))
-    await act(async () => root.render(createElement(Probe)))
+    await act(async () => root.render(createElement(Probe, { nudge: 0 })))
     await act(async () => {
       for (let i = 0; i < 4; i++) await Promise.resolve()
     })
@@ -148,6 +148,13 @@ describe('bots answering in any chat, and what they are doing there', () => {
     rpc.mockImplementationOnce(() => Promise.reject(new Error('gateway restarting')))
     await act(async () => {
       vi.advanceTimersByTime(4_000)
+      for (let i = 0; i < 4; i++) await Promise.resolve()
+    })
+    expect([...seen.keys()]).toEqual(['furina'])
+    // Nor does one right after another chat's turn ended restarts the reads.
+    rpc.mockImplementationOnce(() => Promise.reject(new Error('gateway restarting')))
+    await act(async () => root.render(createElement(Probe, { nudge: 1 })))
+    await act(async () => {
       for (let i = 0; i < 4; i++) await Promise.resolve()
     })
     expect([...seen.keys()]).toEqual(['furina'])

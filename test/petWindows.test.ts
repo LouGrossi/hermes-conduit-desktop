@@ -401,8 +401,26 @@ describe('a popped-out pet strolling along the screen’s bottom', () => {
     expect(JSON.parse(readFileSync(path, 'utf8')).furina.still).toBe(true)
     petWindows.drag(window.webContents as never, 'start', { x: 900, y: 450 })
     petWindows.drag(window.webContents as never, 'end', { x: 600, y: 830 })
+    const dropped = JSON.parse(readFileSync(path, 'utf8')).furina.x
     advance(40_000)
-    expect(JSON.parse(readFileSync(path, 'utf8')).furina.still).toBeUndefined()
+    const kept = JSON.parse(readFileSync(path, 'utf8')).furina
+    expect(kept.still).toBeUndefined()
+    // A walk's end is what's kept, so a relaunch starts it there, strolling.
+    expect(kept.x).not.toBe(dropped)
+  })
+
+  it('tells a reloaded page which way its pet walks', () => {
+    const { petWindows, advance } = strolling()
+    const window = out(petWindows)
+    const walks = () => window.webContents.sent.filter(sent => sent.channel === IPC.petWindowWalk).map(sent => sent.args[0])
+    for (let i = 0; i < 2_000 && !walks().at(-1); i++) advance(33)
+    const dir = walks().at(-1)
+    expect(dir).not.toBe(0)
+    const before = walks().length
+    petWindows.stateFor(window.webContents as never)
+    advance(33)
+    expect(walks().length).toBe(before + 1)
+    expect(walks().at(-1)).toBe(dir)
   })
 
   it('opens the chat of the reply it says', () => {
