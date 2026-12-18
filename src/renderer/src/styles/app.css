@@ -8850,6 +8850,17 @@ a.file-link:hover {
   transition: transform 80ms linear;
 }
 
+/* A recording's live words (Hermes' live speech to text), the newest kept. */
+.voice-live {
+  flex: 2;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
 .voice-busy {
   display: inline-flex;
   align-items: center;

@@ -1135,6 +1135,9 @@ export type LiveSocketEvent =
   | { id: string; type: 'close'; code: number; reason: string }
   | { id: string; type: 'error'; message: string }
 
+/** Hermes' live speech to text, which every dictation streams to while it records (liveDictation.ts). */
+export const TRANSCRIBE_SOCKET_PATH = '/api/audio/transcribe-stream'
+
 /** The token routes whose minted socket the main process opens (Gemini Live's). */
 export const LIVE_TOKEN_PATHS = ['/api/plugins/conduit_push/gemini-live/token', '/api/plugins/conduit_push/qwen-live/token']
 
