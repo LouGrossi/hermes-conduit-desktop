@@ -78,6 +78,8 @@ export function onBusyModeSaved(saved: (profile: string) => void): () => void {
 export function useBusyMode(profile: string | undefined, connected: boolean, refresh: unknown): BusyMode {
   const [mode, setMode] = useState<BusyMode>('interrupt')
   const [saves, setSaves] = useState(0)
+  // Another profile's mode never stands in while this one's read is out.
+  useEffect(() => setMode('interrupt'), [profile])
   useEffect(
     () =>
       onBusyModeSaved(saved => {
