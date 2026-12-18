@@ -28,7 +28,11 @@ import { discardTurnSurface, reportTurnSurface } from './turnSurface'
 
 const withProfile = (path: string, profile?: string) => (profile && profile !== 'default' ? `${path}?profile=${encodeURIComponent(profile)}` : path)
 
-/** A correction may have reached Hermes unless the gateway gave a definitive answer (issue 732). */
+/**
+ * A correction may have reached Hermes unless the gateway gave a definitive answer (issue 732): one with no
+ * answer back (a timeout, a dropped connection) may have; one Hermes answered with an error, or one that never
+ * left because Conduit wasn't connected, didn't.
+ */
 export function correctionMayHaveGone(error: unknown): boolean {
   const text = String((error as { message?: unknown } | null)?.message ?? error).toLowerCase()
   if (/not connected to (that )?hermes/i.test(text) || text.includes('gateway not connected')) return false
@@ -152,6 +156,9 @@ export function jobFollowUpMarker(request: string): { jobId: string; words: stri
  */
 export const STARTED_SAY =
   'If you already acknowledged it, say nothing more now. If you didn\'t, say in a few words, in the first person, that you\'re on it ("I\'m checking."), never that it was sent, passed on or is on its way.'
+/** The same for words put into a running job, as the phone's changeSay. */
+export const CHANGE_SAY =
+  'If you already acknowledged it, say nothing more now. If you didn\'t, say in a few words, in the first person, that you\'re changing it, never that it was sent, passed on or is on its way.'
 /** Said on a delegation that started a job. */
 export const JOB_STARTED = `[Started as a background job in a chat of its own. ${STARTED_SAY} Its result follows on this delegation; don't guess it.]`
 
@@ -336,10 +343,6 @@ const str = (v: unknown) => (typeof v === 'string' ? v : undefined)
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 /**
- * One call's jobs. `onChange` redraws the call screen; `onOutcome` hands a
- * settled job's notice to the call, which tells it at the next quiet moment.
- */
-/**
  * A job's request as Hermes reads it, the phone's VoiceBackgroundJobSupervisor.jobPrompt
  * word for word: the plugin knows a voice job's chat by it, and archives the chat once
  * Hermes has answered (Voice in the chats list).
@@ -348,9 +351,8 @@ export const jobPrompt = (instructions: string) =>
   `[Background job started from a Conduit voice conversation. Nobody is watching this chat live, so work on it on your own. When you are done, end your final message with a plain-language summary that can be read aloud: what you found or did, with the key details.]\n\n${instructions}`
 
 /**
- * Whether a request that failed may still have reached Hermes: one with no answer back (a timeout, a
- * dropped connection). One Hermes answered with an error, or one that never left because Conduit
- * wasn't connected, didn't.
+ * One call's jobs. `onChange` redraws the call screen; `onOutcome` hands a
+ * settled job's notice to the call, which tells it at the next quiet moment.
  */
 export class VoiceJobs {
   jobs: VoiceJob[] = []
@@ -554,12 +556,12 @@ export class VoiceJobs {
     if (outcome === 'redirected')
       return {
         status: 'sent',
-        message: `The user's words went into ${quoted} at once, and it changes course now. Tell the user in a few words; the result still comes back later on this call, so don't guess it.`
+        message: `The user's words went into ${quoted} at once, and it changes course now. ${CHANGE_SAY} The result still comes back later on this call, so don't guess it.`
       }
     if (outcome === 'queued')
       return {
         status: 'sent',
-        message: `The user's words go into ${quoted} right after the step it is finishing. Tell the user in a few words; the result still comes back later on this call, so don't guess it.`
+        message: `The user's words go into ${quoted} right after the step it is finishing. ${CHANGE_SAY} The result still comes back later on this call, so don't guess it.`
       }
     return { status: 'not_sent', message: `${quoted} had already finished, so this wasn't sent. Tell the user, and ask what they want instead.` }
   }

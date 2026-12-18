@@ -468,7 +468,8 @@ export function GptLiveCall({
     const followUp = jobFollowUpMarker(text)
     if (followUp) {
       void jobs.current?.followUp(followUp.jobId, followUp.words).then(result => {
-        if (!ended.current) append(`[${result.message ?? result.error ?? ''}]`, 'speakable', id)
+        // Taken in: quiet, as the started notes, since GPT-Live acknowledged before delegating (issue 2041).
+        if (!ended.current) append(`[${result.message ?? result.error ?? ''}]`, result.status === 'sent' ? 'commentary' : 'speakable', id)
       })
       return
     }
