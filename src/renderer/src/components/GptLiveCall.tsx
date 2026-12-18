@@ -10,6 +10,7 @@ import { rebaseRequestCount, rebaseSideChatRequest } from '../state/sideChatRequ
 import type { TranscriptItem } from '../state/transcript'
 import {
   DATA_CHANNEL,
+  DelegatedTurn,
   NOTHING_TO_READ,
   NOTHING_TO_SEND,
   turnPrompt,
@@ -66,6 +67,7 @@ import { Icon } from './icons'
 import { pictureNoteText, type PictureNote } from '../state/callPicture'
 import { MicLevelBars } from './MicLevelBars'
 import { openingTurn } from '../state/liveGreeting'
+import { briefBlock, briefOpeningTurn, type CallBrief } from '../state/callBrief'
 import { DelegatedAskFirst, liveAsksFirst, switchedNote, type DelegatedStep } from '../state/askFirst'
 import { AskFirstButton } from './AskFirstButton'
 import { NO_PHONE_READS, delegatedPhoneReply, gptLivePhoneRules, loadPhoneReads, markedPhoneRead, type PhoneReads } from '../state/phoneReads'
@@ -113,6 +115,8 @@ interface Props {
   resume?: CallResume
   /** The ring of a call from Hermes this call answers, sent with its save. */
   ringId?: string | null
+  /** Why Hermes called, for a call answered from its ring: the call opens by saying so (issue 2040). */
+  brief?: CallBrief | null
 }
 
 type Phase = 'starting' | 'reconnecting' | 'listening' | 'speaking' | 'ending' | 'failed'
@@ -168,7 +172,8 @@ export function GptLiveCall({
   onLeft,
   requests = [],
   resume,
-  ringId
+  ringId,
+  brief = null
 }: Props) {
   const [phase, setPhase] = useState<Phase>('starting')
   const [problem, setProblem] = useState<string | null>(null)
@@ -188,6 +193,10 @@ export function GptLiveCall({
   const speaker = useRef<HTMLAudioElement | null>(null)
   const dialect = useRef<Dialect>('frameless')
   const turns = useRef(new TurnAssembler())
+  // The turn the last delegation was made on, while its late words still come in (issue 2040).
+  const delegatedTurn = useRef(new DelegatedTurn())
+  /** The record entry the delegation closed, which a GA tail joins while nothing came after it. */
+  const delegatedRecord = useRef<CallTurn | null>(null)
   const quiet = useRef<number | null>(null)
   const ended = useRef(false)
   const finder = useRef(chatFinder(profile))
@@ -263,6 +272,18 @@ export function GptLiveCall({
   const askFirst = useRef(new DelegatedAskFirst(liveAsksFirst()))
   const [asking, setAsking] = useState(askFirst.current.on)
   const keep = (role: CallTurn['role'], text: string) => text.trim() && record.current.push({ role, text: text.trim(), at: Date.now() / 1000 })
+  /**
+   * The delegated turn's end, its words already handed over (issue 2040): kept in the saved call once. The earlier
+   * events' whole-turn transcript is the turn itself; a GA tail joins the turn it ends, kept as the delegation closed it.
+   */
+  const keepDelegated = (text: string) => {
+    const words = text.trim()
+    if (!words) return
+    const closed = delegatedRecord.current
+    delegatedRecord.current = null
+    if (dialect.current === 'ga' && closed && record.current.at(-1) === closed) closed.text = `${closed.text} ${words}`
+    else keep('user', words)
+  }
   const save = () => {
     if (saved.current) return
     saved.current = true
@@ -412,6 +433,9 @@ export function GptLiveCall({
   const delegate = (id: string, text: string, answers = true) => {
     const said = [words.current.done, words.current.open].join(' ').trim()
     words.current = { done: '', open: '' }
+    delegatedTurn.current.delegated(dialect.current)
+    const last = record.current.at(-1)
+    delegatedRecord.current = last?.role === 'user' ? last : null
     if (isEndCall(text) || (!text.trim() && GOODBYE.test(said))) {
       ending.current = true
       setPhase('ending')
@@ -538,7 +562,7 @@ export function GptLiveCall({
   // The greeting as Conduit's own turn: gpt-live-1-codex doesn't speak first from its instructions, so it's asked
   // for once the conversation starts, and once more if neither side has spoken 4 seconds later, as on the phone.
   const sendOpening = () => {
-    const opening = openingTurn()
+    const opening = brief ? briefOpeningTurn(brief) : openingTurn()
     if (opened.current || !opening) return
     opened.current = append(opening, 'speakable', null)
     trace.current?.step(opened.current ? 'Opening asked for as a turn' : 'Opening not sent')
@@ -610,11 +634,13 @@ export function GptLiveCall({
         return
       case 'input':
         heard.current = true
-        words.current.open += event.text
+        // The delegated turn's late words went with it: shown and saved, never the next request's.
+        if (!delegatedTurn.current.input(dialect.current)) words.current.open += event.text
         addLine('user', event.text)
         return
       case 'output':
         heard.current = true
+        delegatedTurn.current.output(dialect.current)
         if (!ending.current) setPhase('speaking')
         addLine('assistant', event.text)
         return
@@ -622,7 +648,8 @@ export function GptLiveCall({
         trace.current?.step(`Turn done: ${event.role}`)
         if (event.role === 'user') {
           closeLine('user', event.transcript)
-          userFinished(event.transcript.trim() || words.current.open.trim())
+          if (delegatedTurn.current.userDone()) keepDelegated(event.transcript)
+          else userFinished(event.transcript.trim() || words.current.open.trim())
         } else if (event.role === 'assistant') {
           closeLine('assistant', event.transcript)
           keep('assistant', event.transcript)
@@ -712,6 +739,8 @@ export function GptLiveCall({
       if (quiet.current) window.clearTimeout(quiet.current)
       quiet.current = null
       turns.current = new TurnAssembler()
+      delegatedTurn.current.reset()
+      delegatedRecord.current = null
       channel.current?.close()
       pc.current?.close()
       channel.current = null
@@ -846,7 +875,7 @@ export function GptLiveCall({
           loadPhoneReads(profile, 'gpt-live'),
           loadCallBrowser()
         ])
-        const asked = await askedQuestionsForCall(profile)
+        const asked = (await askedQuestionsForCall(profile)) + (brief ? briefBlock(brief, true) : '')
         if (over()) return
         // The browser beside the chat is one more marker, taught and answered where the phone's are.
         const phone = withCallBrowser(phoneOnly, browser)
