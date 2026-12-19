@@ -2194,7 +2194,8 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     reactingTo.current.set(key, attempt)
     dispatch({ type: 'reactions', key, reactions: applyingReaction(previous, pick) })
     try {
-      const result = (await gateway.rpc('message.react', { session_id: sid, author: 'user', emoji: pick, ...target })) as { row_id?: unknown; reactions?: unknown }
+      // Name the profile that opened this live session so Hermes finds its chat.
+      const result = (await gateway.rpc('message.react', { session_id: sid, ...(chatRef.current.profile ? { profile: chatRef.current.profile } : {}), author: 'user', emoji: pick, ...target })) as { row_id?: unknown; reactions?: unknown }
       if (liveId.current !== sid || reactingTo.current.get(key) !== attempt) return
       const rowId = typeof result?.row_id === 'number' ? result.row_id : undefined
       // "The newest reply" is named when Hermes takes the call: keep the answer only for the reply it still is.
