@@ -88,7 +88,13 @@ describe('the look a drawn page is told, after the phone', () => {
       // a title in SVG is no raw text
       '<svg><title/></svg>',
       // a script in an SVG foreignObject is HTML again, so its text is raw text
-      '<svg><foreignObject><div><script>var s = "</svg><head>";</script></div></foreignObject></svg>'
+      '<svg><foreignObject><div><script>var s = "</svg><head>";</script></div></foreignObject></svg>',
+      // a / ending an unquoted value doesn't close the tag
+      '<svg><foreignObject x=a/><script>var s = "</svg><head>";</script></foreignObject></svg>',
+      // a CDATA section in SVG is text up to its ]]>
+      '<svg><script><![CDATA[/* > */ var s = "</svg><head>";]]></script></svg>',
+      // a <p> ends the SVG, so the script after it is HTML again
+      '<svg><g><p><script>var s = "</svg><head>";</script></p></g></svg>'
     ]) {
       expect(withPrelude(`<!doctype html>${sample}${tail}`, 'P')).toBe(`<!doctype html>${sample}<html><head>P</head><body>x</body></html>`)
     }

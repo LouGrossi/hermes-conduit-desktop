@@ -102,6 +102,10 @@ const RAW_TEXT = new Set(['script', 'style', 'textarea', 'title', 'xmp', 'iframe
 const FOREIGN = new Set(['svg', 'math'])
 /** Elements inside SVG or MathML whose content is HTML again (the parser's integration points). */
 const INTEGRATION = { svg: new Set(['foreignobject', 'desc', 'title']), math: new Set(['mi', 'mo', 'mn', 'ms', 'mtext', 'annotation-xml']) }
+/** HTML start tags that end SVG or MathML content where they stand (the parser's breakout tags). */
+const BREAKOUT = new Set(
+  'b big blockquote body br center code dd div dl dt em embed h1 h2 h3 h4 h5 h6 head hr i img li listing menu meta nobr ol p pre ruby s small span strong strike sub sup table tt u ul var'.split(' ')
+)
 const SPACE = /[\t\n\f\r ]/
 
 /** Whether the byte at `at` ends a tag name: HTML whitespace, `/`, `>` or the end. */
@@ -129,6 +133,17 @@ export function scanTags(html: string): { head: number | null; html: number | nu
   let template = 0
   // the open SVG, MathML and integration-point elements, innermost last: the top says whether content is HTML
   const nesting: { name: string; space: 'svg' | 'math' | 'html' }[] = []
+  // how many of each name are on it, so a closing tag that matches none never searches it
+  const nested = new Map<string, number>()
+  const pop = (depth: number) => {
+    for (const entry of nesting.slice(depth)) nested.set(entry.name, (nested.get(entry.name) ?? 1) - 1)
+    nesting.length = depth
+  }
+  const push = (name: string, space: 'svg' | 'math' | 'html') => {
+    nesting.push({ name, space })
+    nested.set(name, (nested.get(name) ?? 0) + 1)
+  }
+  const inForeign = () => nesting.length > 0 && nesting[nesting.length - 1].space !== 'html'
   let at = 0
   while (at < count) {
     at = html.indexOf('<', at)
@@ -137,6 +152,13 @@ export function scanTags(html: string): { head: number | null; html: number | nu
       const end = commentEnd(html, at)
       if (end === null) break
       at = end
+      continue
+    }
+    // in SVG or MathML a CDATA section is text up to its ]]>
+    if (inForeign() && html.startsWith('<![CDATA[', at)) {
+      const close = html.indexOf(']]>', at + 9)
+      if (close < 0) break
+      at = close + 3
       continue
     }
     if (html[at + 1] === '!' || html[at + 1] === '?') {
@@ -155,20 +177,20 @@ export function scanTags(html: string): { head: number | null; html: number | nu
     const nameStart = cursor
     while (!endsName(html, cursor)) cursor++
     const name = html.slice(nameStart, cursor).toLowerCase()
-    const end = tagEnd(html, cursor)
-    if (end === null) break
-    const selfClosing = html[end - 2] === '/'
+    const tagged = tagEnd(html, cursor)
+    if (tagged === null) break
+    const { end, selfClosing } = tagged
     if (name === 'template') template = closing ? Math.max(0, template - 1) : template + 1
+    // a breakout tag ends the SVG or MathML it stands in
+    if (!closing && BREAKOUT.has(name) && inForeign()) pop(nesting.map(entry => entry.space).lastIndexOf('html') + 1)
     // the element's own space decides raw text; its content's goes on the stack
     const space = nesting.length ? nesting[nesting.length - 1].space : 'html'
     const foreign = space !== 'html'
     if (closing) {
-      const open = nesting.map(entry => entry.name).lastIndexOf(name)
-      if (open >= 0) nesting.length = open
+      if ((nested.get(name) ?? 0) > 0) pop(nesting.map(entry => entry.name).lastIndexOf(name))
     } else if (!selfClosing) {
-      if (!foreign && FOREIGN.has(name)) nesting.push({ name, space: name as 'svg' | 'math' })
-      else if (foreign && INTEGRATION[space].has(name)) nesting.push({ name, space: 'html' })
-      else if (foreign && FOREIGN.has(name)) nesting.push({ name, space: name as 'svg' | 'math' })
+      if (FOREIGN.has(name)) push(name, name as 'svg' | 'math')
+      else if (foreign && INTEGRATION[space].has(name)) push(name, 'html')
     }
     if (!closing && template === 0 && !foreign && nesting.length === 0) {
       if (name === 'head' && found.head === null) found.head = end
@@ -192,7 +214,7 @@ export function scanTags(html: string): { head: number | null; html: number | nu
  * opens a value only as the value's first character, so `a='` in an unquoted value is text. `null` when
  * the tag is never closed.
  */
-function tagEnd(html: string, from: number): number | null {
+function tagEnd(html: string, from: number): { end: number; selfClosing: boolean } | null {
   // 'tag': names and the space between; 'value': past an `=`, before the value; 'unquoted': inside one
   let state: 'tag' | 'value' | 'unquoted' = 'tag'
   for (let cursor = from; cursor < html.length; cursor++) {
@@ -206,11 +228,12 @@ function tagEnd(html: string, from: number): number | null {
         state = 'tag'
         continue
       }
-      if (char === '>') return cursor + 1
+      if (char === '>') return { end: cursor + 1, selfClosing: false }
       state = 'unquoted'
       continue
     }
-    if (char === '>') return cursor + 1
+    // a / right before the > outside a value closes the tag itself (x=a/> doesn't)
+    if (char === '>') return { end: cursor + 1, selfClosing: state === 'tag' && cursor > from && html[cursor - 1] === '/' }
     if (state === 'unquoted') {
       if (SPACE.test(char)) state = 'tag'
     } else if (char === '=') {
