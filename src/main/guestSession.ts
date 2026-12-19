@@ -72,6 +72,9 @@ export class GuestSession {
   /** Sends that stopped waiting for their accept, by req: a late accept still names the turn's chat. */
   private lateSends = new Map<string, string>()
   private syncRequests = new Map<string, string>()
+  /** Each upload chunk's req, by req, so a refused chunk's reply is kept for its upload's attach. */
+  private chunkReqs = new Map<string, string>()
+  private uploadRefusals = new Map<string, string>()
   /** `guest.file` requests waiting for their chunks, by req. */
   private chunkWaiters = new Map<string, { chunks: Map<number, Buffer>; want: Set<number> | null; wake: (() => void) | null }>()
   private lastHeard = new Map<string, number>()
@@ -167,7 +170,11 @@ export class GuestSession {
         const req = typeof body.req === 'string' ? body.req : null
         if (!req) return
         const turn = this.syncRequests.get(req)
-        if (turn !== undefined) {
+        const upload = this.chunkReqs.get(req)
+        if (upload !== undefined) {
+          this.chunkReqs.delete(req)
+          if (body.ok === false && !this.uploadRefusals.has(upload)) this.uploadRefusals.set(upload, typeof body.code === 'string' ? body.code : 'unavailable')
+        } else if (turn !== undefined) {
           this.syncRequests.delete(req)
           if (body.ok === false) this.syncRefused(turn, typeof body.code === 'string' ? body.code : 'unavailable')
         } else if (this.waiting.has(req)) {
@@ -335,15 +342,23 @@ export class GuestSession {
    * the attach after the last chunk says what the owner holds (or refuses with the code). */
   async uploadChunk(chunk: { upload: string; name: string; size: number; sha256: string; i: number; of: number; data: Buffer }): Promise<void> {
     const req = 'u' + randomId(15)
+    if (this.chunkReqs.size > 4096) this.chunkReqs.clear()
+    this.chunkReqs.set(req, chunk.upload)
     await this.post('guest.upload', req, {
       req, upload: chunk.upload, name: chunk.name, size: chunk.size, sha256: chunk.sha256, i: chunk.i, of: chunk.of,
       data: chunk.data.toString('base64'),
     })
   }
 
-  /** What the owner holds of an upload: stored whole, or the chunks it still needs. */
+  /** What the owner holds of an upload: stored whole, or the chunks it still needs. A chunk the owner refused
+   * (too large, over the day's budget) refuses the attach with its code. */
   async attach(upload: string): Promise<{ stored: true; size: number; name: string } | { stored: false; missing: number[] }> {
     const data = await this.request('guest.attach', { upload })
+    const refused = this.uploadRefusals.get(upload)
+    if (refused !== undefined) {
+      this.uploadRefusals.delete(upload)
+      if (data.stored !== true) throw new GuestRequestError(refused)
+    }
     if (data.stored === true) return { stored: true, size: seconds(data.size), name: typeof data.name === 'string' ? data.name : '' }
     const missing = Array.isArray(data.missing) ? data.missing.filter((i): i is number => Number.isInteger(i) && (i as number) >= 0) : []
     return { stored: false, missing }

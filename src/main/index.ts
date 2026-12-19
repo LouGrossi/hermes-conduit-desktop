@@ -57,7 +57,8 @@ import type { PetOut } from '../shared/petWindows'
 import { passkeysCantOpen } from '../preload/passkeyPage'
 import { HOST_PAGE_PRIVILEGES, attachedBrowserKind, browserFrameKind, confineBrowserPage, hostPageHost, hostPageKey, serveHostPages, type ShownDashboard } from './hostPages'
 import { chooseWallpaper, copyWallpaper, hasWallpaper, pruneWallpapers, removeWallpaper } from './wallpaper'
-import { FILE_SCHEME_PRIVILEGES, openPageInBrowser, pageTextForTab, serveViewedFiles, viewHostFile, viewStagedFile } from './viewFiles'
+import { FILE_SCHEME_PRIVILEGES, openPageInBrowser, pageTextForTab, serveViewedFiles, viewGuestFile, viewHostFile, viewStagedFile } from './viewFiles'
+import { MAX_FILES_PER_SEND, type GuestFileRow } from '../shared/guestFiles'
 import { isPagePath, pageDownloadDecision, type PageRead } from '../shared/viewFileRules'
 import { confineNavigation, openLinksInConduit } from './navigation'
 import { endSocket, LiveOwners, PAGE_CLOSED, PAGE_RELOADED, replacesPage, type LiveClose } from './liveOwners'
@@ -1113,6 +1114,9 @@ const guests = new GuestService({
   onTurn: event => send(IPC.guestTurn, event),
   onRevoked: notice => send(IPC.guestRevoked, notice),
   onOwners: () => send(IPC.guestOwnersChanged, null),
+  uploadsRoot: join(app.getPath('userData'), 'guest-uploads'),
+  filesRoot: join(app.getPath('userData'), 'guest-files'),
+  fileUrl: (path, name) => viewGuestFile(path, name),
 })
 
 const pairing = new Pairing({
@@ -1908,8 +1912,28 @@ function registerIpc(): void {
   ipcMain.handle(IPC.guestChats, (_event, owner: string, bot: string) => outcome(() => guests.chats(owner, bot)))
   ipcMain.handle(IPC.guestPage, (_event, owner: string, chat: string, before?: number) =>
     outcome(() => guests.page(owner, chat, typeof before === 'number' ? before : undefined)))
-  ipcMain.handle(IPC.guestSend, (_event, owner: string, chat: string, bot: string | null, text: string, retryOf: string | null) =>
-    outcome(() => guests.send(owner, chat, bot, String(text ?? ''), retryOf)))
+  ipcMain.handle(IPC.guestSend, (_event, owner: string, chat: string, bot: string | null, text: string, retryOf: string | null,
+    uploads: unknown, voice: unknown) => outcome(() => guests.send(owner, chat, bot, String(text ?? ''), retryOf,
+    Array.isArray(uploads) ? uploads.filter((u): u is string => typeof u === 'string').slice(0, MAX_FILES_PER_SEND) : [],
+    voice && typeof voice === 'object' && typeof (voice as { upload?: unknown }).upload === 'string'
+      ? { upload: (voice as { upload: string }).upload, ...(typeof (voice as { words?: unknown }).words === 'string' ? { words: (voice as { words: string }).words } : {}) }
+      : null)))
+  ipcMain.handle(IPC.guestStage, (_event, owner: string, name: string, mime: string, base64: string) =>
+    outcome(() => guests.stage(owner, String(name ?? ''), String(mime ?? ''), String(base64 ?? ''))))
+  ipcMain.handle(IPC.guestUnstage, (_event, owner: string, upload: string) => { try { guests.unstage(owner, String(upload ?? '')) } catch { /* gone */ } })
+  ipcMain.handle(IPC.guestFile, async (_event, owner: string, file: GuestFileRow) => {
+    try { return await guests.file(owner, file) } catch { return { kind: 'failed' } }
+  })
+  ipcMain.handle(IPC.guestAvatar, async (_event, owner: string, bot: string) => {
+    try { return await guests.avatar(owner, String(bot ?? '')) } catch { return null }
+  })
+  ipcMain.handle(IPC.guestOpenFile, async (_event, owner: string, file: GuestFileRow) => {
+    try {
+      const fetched = await guests.fetchFile(owner, file)
+      return fetched.kind === 'ready' ? (await shell.openPath(fetched.path)) === '' : false
+    } catch { return false }
+  })
+  ipcMain.handle(IPC.guestSetNotify, (_event, owner: string, on: boolean) => guests.setNotify(owner, on === true))
   ipcMain.handle(IPC.guestStop, (_event, owner: string, turn: string) => outcome(() => guests.stopTurn(owner, turn)))
   ipcMain.handle(IPC.guestAnswer, (_event, owner: string, turn: string, prompt: string, choice: string) =>
     outcome(() => guests.answer(owner, turn, prompt, choice)))

@@ -2,6 +2,9 @@
 import type { GuestTurnSnapshot } from './guestTranscript'
 import type { GuestAvatar, GuestCardsRow, GuestFileRow, GuestUploadRef, GuestVoiceRef } from './guestFiles'
 
+export interface GuestStagedRow { upload: string; name: string; size: number; mime: string; kind: GuestFileRow['kind'] }
+export type GuestFileOutcome = { kind: 'ready'; url: string } | { kind: 'unavailable' } | { kind: 'failed' }
+
 export interface GuestBotRow { id: string; name: string; avatar?: GuestAvatar }
 
 /** An owner this computer is a guest of. `ownerName` null: the invite had none ("Your host"). `joined` false: its join is still finishing. */
@@ -52,7 +55,19 @@ export interface GuestApi {
   bots(owner: string): Promise<GuestOutcome<GuestBotRow[]>>
   chats(owner: string, bot: string): Promise<GuestOutcome<GuestChatEntry[]>>
   page(owner: string, chat: string, before?: number): Promise<GuestOutcome<GuestPageRows>>
-  send(owner: string, chat: string, bot: string | null, text: string, retryOf?: string | null): Promise<GuestOutcome<{ turn: string; chat: string }>>
+  /** `uploads`: staged files (stage()), stored with the owner before the send; `voice`: a staged recording and its words. */
+  send(owner: string, chat: string, bot: string | null, text: string, retryOf?: string | null, uploads?: string[],
+    voice?: { upload: string; words?: string } | null): Promise<GuestOutcome<{ turn: string; chat: string }>>
+  /** Keeps a picked, pasted, dropped or recorded file for a send (at most 16 MB). */
+  stage(owner: string, name: string, mime: string, base64: string): Promise<GuestOutcome<GuestStagedRow>>
+  unstage(owner: string, upload: string): Promise<void>
+  /** A file the guest is shown, fetched and checked: its address for the page, or why not. */
+  file(owner: string, file: GuestFileRow): Promise<GuestFileOutcome>
+  /** A bot's picture's address, once fetched; null for the starter face. */
+  avatar(owner: string, bot: string): Promise<string | null>
+  /** Opens a fetched file with the computer's own app. */
+  openFile(owner: string, file: GuestFileRow): Promise<boolean>
+  setNotify(owner: string, on: boolean): Promise<void>
   stop(owner: string, turn: string): Promise<GuestOutcome<void>>
   answer(owner: string, turn: string, prompt: string, choice: string): Promise<GuestOutcome<void>>
   sync(owner: string, turn: string, after: number): Promise<GuestOutcome<void>>

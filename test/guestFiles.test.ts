@@ -49,6 +49,21 @@ describe('guest files on the wire', () => {
     expect(withoutReq(mailbox.sent[0].opened!.body)).toEqual(withoutReq(v))
   })
 
+  it("a chunk the owner refused refuses its upload's attach with the code", async () => {
+    const upload = '20261219-0123456789abcdef0123456789abcdef'
+    const { session } = fixture((o) => {
+      if (o.kind === 'guest.upload') return [['guest.reply', { req: o.body.req, ok: false, code: 'upload_budget' }]]
+      if (o.kind === 'guest.attach') return ok(o, { missing: [0] })
+      return []
+    })
+    session.start()
+    try {
+      await session.uploadChunk({ upload, name: 'a.jpg', size: 1, sha256: '0'.repeat(64), i: 0, of: 1, data: Buffer.from('a') })
+      await new Promise((r) => setTimeout(r, 30))
+      await expect(session.attach(upload)).rejects.toMatchObject({ code: 'upload_budget' })
+    } finally { session.stop() }
+  })
+
   it('an attach is the vector body and reads missing', async () => {
     const answer = vectors.envelopes.find((e) => e.id === 'v.req_0000000c')!.body.data as Record<string, unknown>
     const { session, mailbox } = fixture((o) => o.kind === 'guest.attach' ? ok(o, answer) : [])
