@@ -65,25 +65,23 @@ describe('composed cards on desktop', () => {
     expect(html.match(/<button[^>]*>Copy<\/button>/g)).toHaveLength(1)
   })
 
-  it('draws fields, taps and sends, and shows the Markdown whole for app links, run buttons, state, code and binds', () => {
+  it('draws fields, taps, sends, run buttons, state, code and binds, and shows the Markdown whole for app links', () => {
     const drawn = [
       { kind: 'field', id: 'when', input: 'date' },
       { kind: 'field', id: 'n', input: 'slider', min: 1, max: 9 },
       { kind: 'field', id: 's', input: 'stepper', step: 0.5 },
       { kind: 'field', id: 'size', input: 'segmented', options: ['S', 'M', 'L'] },
       { kind: 'button', label: 'Book', action: 'tap', id: 'book' },
-      { kind: 'button', label: 'Ask', action: 'send', target: 'Book it' }
+      { kind: 'button', label: 'Ask', action: 'send', target: 'Book it' },
+      { kind: 'button', label: 'Go', action: 'run', on: 'go' },
+      { kind: 'text', text: 'Hi', bind: [{ to: 'text', expr: 'n' }] }
     ]
     for (const item of drawn) {
-      const card = { type: 'composed', sections: [{ items: [{ kind: 'text', text: 'Hi' }, item] }] }
+      const card = { type: 'composed', state: [{ name: 'n', number: 1 }], code: 'function go() {}', sections: [{ items: [{ kind: 'text', text: 'Hi' }, item] }] }
       expect(boardFrom('conduit_show', { ok: true, cards: [card], markdown: 'fallback' }, undefined)?.cards).toHaveLength(1)
     }
     const waiting = [
       { sections: [{ items: [{ kind: 'text', text: 'Hi' }, { kind: 'button', label: 'Map', action: 'open', target: 'maps:?q=Cafe' }] }] },
-      { sections: [{ items: [{ kind: 'button', label: 'Go', action: 'run', on: 'go' }] }] },
-      { state: [{ name: 'n', number: 1 }], sections: [{ items: [{ kind: 'text', text: 'Hi' }] }] },
-      { code: 'function go() {}', sections: [{ items: [{ kind: 'text', text: 'Hi' }] }] },
-      { sections: [{ items: [{ kind: 'text', text: 'Hi', bind: [{ to: 'text', expr: 'n' }] }] }] }
     ]
     for (const shape of waiting) {
       const card = { type: 'composed', ...shape }
@@ -108,8 +106,33 @@ describe('composed cards on desktop', () => {
     expect(html).toMatch(/<input type="range" aria-label="Guests" min="1" max="9" step="1" value="4"/)
     // The stepper starts at its min, and can't go below it.
     expect(html).toMatch(/role="group" aria-label="Hours"><button[^>]*disabled=""[^>]*>−<\/button><span aria-live="polite">0<\/span>/)
-    expect(html).toContain('role="radio" aria-checked="true" class="chip on">M</button>')
-    expect(html).toContain('role="radio" aria-checked="false" class="chip">S</button>')
+    expect(html).toContain('aria-pressed="true" class="chip on">M</button>')
+    expect(html).toContain('aria-pressed="false" class="chip">S</button>')
+  })
+
+  it('steps by values the step allows, to the very ends of its range, and never shows a value that isn’t a number', async () => {
+    const card = {
+      type: 'composed',
+      sections: [
+        {
+          items: [
+            { kind: 'field', id: 'a', label: 'Tenths', input: 'stepper', min: 0.1, max: 0.3, step: 0.2 },
+            { kind: 'field', id: 'b', label: 'Odd', input: 'stepper', min: 2, value: '4x' },
+            { kind: 'field', id: 'c', label: 'Fine', input: 'stepper', min: 0.05, max: 0.15, step: 0.1 },
+            { kind: 'field', id: 'd', label: 'Far', input: 'slider', value: '250' }
+          ]
+        }
+      ]
+    }
+    const html = await draw(boardFrom('conduit_show', { ok: true, cards: [card], markdown: 'fallback' }, undefined))
+    // 0.1 + 0.2 is 0.3, inside max: Increase is on.
+    expect(html).toMatch(/aria-label="Tenths"><button[^>]*disabled=""[^>]*>−<\/button><span aria-live="polite">0.1<\/span><button type="button" class="chip" aria-label="Increase">/)
+    expect(html).toMatch(/aria-label="Odd"><button[^>]*>−<\/button><span aria-live="polite">2<\/span>/)
+    // From 0.05 by 0.1 the next is 0.15, inside max.
+    expect(html).toMatch(/aria-label="Fine"><button[^>]*disabled=""[^>]*>−<\/button><span aria-live="polite">0.05<\/span><button type="button" class="chip" aria-label="Increase">/)
+    // A slider with no max reaches its value, and shows what its thumb does.
+    expect(html).toMatch(/aria-label="Far" min="0" max="250" step="1" value="250"/)
+    expect(html).not.toContain('NaN')
   })
 
   it('nests sections inside earlier ones, as grids and as tabs showing one at a time', async () => {

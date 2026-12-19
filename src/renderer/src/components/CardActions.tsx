@@ -1,6 +1,6 @@
 import { useContext, useEffect, useState } from 'react'
 import { t } from '@shared/i18n'
-import { drawnButton, text, type Card } from '../state/boards'
+import { drawnButton, runButton, text, type Card } from '../state/boards'
 import {
   CardChatContext,
   MAX_FIELD_TEXT,
@@ -8,6 +8,7 @@ import {
   numberRange,
   numberText,
   numbersFit,
+  startingValue,
   plainMessage,
   sendTap,
   setTapState,
@@ -26,7 +27,18 @@ import { usePageDialogs } from '../state/dialogs'
  * waits while a number field is out of range, shows its spinner on the way and Sent once it went. A button with
  * `confirm` (or a destructive tap) asks first, and the answer is checked again before it goes.
  */
-export function CardButtons({ card, buttons, values = {} }: { card: Card; buttons: Record<string, unknown>[]; values?: Record<string, string> }) {
+export function CardButtons({
+  card,
+  buttons,
+  values = {},
+  onRun
+}: {
+  card: Card
+  buttons: Record<string, unknown>[]
+  values?: Record<string, string>
+  /** A run button tapped (its place in `buttons`): the card's code runs it. Without it, run buttons are off. */
+  onRun?: (index: number) => void
+}) {
   const context = useContext(CardChatContext)
   const dialogs = usePageDialogs()
   const [copied, setCopied] = useState<number | null>(null)
@@ -41,6 +53,7 @@ export function CardButtons({ card, buttons, values = {} }: { card: Card; button
   const shown = buttons.filter(
     button =>
       drawnButton(button) ||
+      runButton(button) ||
       // As the phone's schema: a card never sends a command, a reference or a shell line as the user's message.
       (context && typeof button.label === 'string' && button.action === 'send' && typeof button.target === 'string' && plainMessage(button.target)) ||
       (context?.taps && typeof button.label === 'string' && plainMessage(button.label) && button.action === 'tap' && typeof button.id === 'string')
@@ -51,12 +64,15 @@ export function CardButtons({ card, buttons, values = {} }: { card: Card; button
     context && button.action === 'tap' ? tapState(tapKey(card, text(button.id), context.chat)) : null
   const disabled = (button: Record<string, unknown>) => {
     if (button.action === 'open' || button.action === 'copy') return false
+    // A run button changes only the card, here: it waits on nothing but the card's code.
+    if (button.action === 'run') return !onRun
     if (!context?.canSend) return true
     return button.action === 'tap' && (stateOf(button) !== null || !fit)
   }
   const run = (button: Record<string, unknown>, index: number) => {
     if (button.action === 'open') return void window.open(text(button.target), '_blank', 'noopener')
     if (button.action === 'copy') return void navigator.clipboard.writeText(text(button.target)).then(() => setCopied(index), () => undefined)
+    if (button.action === 'run') return void onRun?.(buttons.indexOf(button))
     // Asked first, the chat may have turned busy or a draft been typed meanwhile: checked again.
     const now = context?.latest()
     if (!context || !now || now.chat !== context.chat || !now.canSend) return
@@ -129,34 +145,40 @@ export function CardField({ field, value, onChange }: { field: Field; value: str
         )
       }
       case 'slider': {
-        const { min, max, step } = numberBounds(field, 100)
+        const number = numberOr(value, field)
+        // With no max it goes to 100, as a web page's slider does, or to its value when that's past 100.
+        const { min, max, step } = numberBounds(field, Math.max(100, number))
+        const shown = String(Math.min(max, Math.max(min, number)))
         return (
           <span className="shown-field-slider">
-            <input type="range" aria-label={name} min={min} max={max} step={step} value={value} onChange={e => onChange(e.target.value)} />
-            <span className="meta">{value}</span>
+            <input type="range" aria-label={name} min={min} max={max} step={step} value={shown} onChange={e => onChange(e.target.value)} />
+            <span className="meta">{shown}</span>
           </span>
         )
       }
       case 'stepper': {
         const { min, max, step } = numberBounds(field)
-        const number = Number(value)
+        const number = numberOr(value, field)
+        const less = stepped(number, -step, step, min)
+        const more = stepped(number, step, step, min)
         return (
           <span className="shown-field-stepper" role="group" aria-label={name}>
-            <button type="button" className="chip" aria-label={t('Decrease')} disabled={number - step < min} onClick={() => onChange(stepped(number, -step, step))}>
+            <button type="button" className="chip" aria-label={t('Decrease')} disabled={Number(less) < min} onClick={() => onChange(less)}>
               −
             </button>
-            <span aria-live="polite">{value}</span>
-            <button type="button" className="chip" aria-label={t('Increase')} disabled={number + step > max} onClick={() => onChange(stepped(number, step, step))}>
+            <span aria-live="polite">{String(number)}</span>
+            <button type="button" className="chip" aria-label={t('Increase')} disabled={Number(more) > max} onClick={() => onChange(more)}>
               +
             </button>
           </span>
         )
       }
       case 'segmented':
+        // Buttons that say which is chosen: each is its own tab stop, as a row of buttons is.
         return (
-          <span className="shown-field-segmented" role="radiogroup" aria-label={name}>
+          <span className="shown-field-segmented" role="group" aria-label={name}>
             {optionsOf(field).map(option => (
-              <button key={option} type="button" role="radio" aria-checked={option === value} className={option === value ? 'chip on' : 'chip'} onClick={() => onChange(option)}>
+              <button key={option} type="button" aria-pressed={option === value} className={option === value ? 'chip on' : 'chip'} onClick={() => onChange(option)}>
                 {option}
               </button>
             ))}
@@ -231,9 +253,26 @@ function numberBounds(field: Field, max = Infinity) {
   return { min: typeof field.min === 'number' ? field.min : max === Infinity ? -Infinity : 0, max: typeof field.max === 'number' ? field.max : max, step }
 }
 
-/** A stepper's next value, written with no more decimals than its step has, so 0.1 + 0.2 reads 0.3. */
-function stepped(number: number, by: number, step: number): string {
-  const places = (String(step).split('.')[1] ?? '').length
+/** A value as a number, or where the field starts with none (its min, or 0) when it isn't one, so it never sticks. */
+function numberOr(value: string, field: Field): number {
+  const number = Number(value.trim() === '' ? NaN : value)
+  return Number.isFinite(number) ? number : Number(startingValue({ ...field, value: undefined }))
+}
+
+/** How many decimals a number is written with, an exponent's (1e-7) counted. */
+function decimals(number: number): number {
+  const written = String(number)
+  const exponent = written.match(/e-(\d+)$/)
+  const fraction = (written.split('e')[0]!.split('.')[1] ?? '').length
+  return Math.min(20, exponent ? Number(exponent[1]) + fraction : fraction)
+}
+
+/**
+ * A stepper's next value, written with no more decimals than its step and its min have, so 0.1 + 0.2 reads 0.3
+ * and a stepper from 0.05 by 0.1 goes 0.15, 0.25.
+ */
+function stepped(number: number, by: number, step: number, min = 0): string {
+  const places = Math.max(decimals(step), Number.isFinite(min) ? decimals(min) : 0)
   return String(Number((number + by).toFixed(places)))
 }
 
