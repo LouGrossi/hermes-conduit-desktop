@@ -33,6 +33,7 @@ export function keepAlive(socket: Pingable, onSilent: () => void, intervalMs = L
   let owed = false
   let misses = 0
   let stopped = false
+  let opening = false
   const pong = () => {
     owed = false
     misses = 0
@@ -54,9 +55,12 @@ export function keepAlive(socket: Pingable, onSilent: () => void, intervalMs = L
       pong()
       return
     }
+    // The open answers what an opening socket owed, so its first ping gets the same two intervals as any
+    if (opening && socket.readyState === 1) pong()
+    opening = socket.readyState !== 1
     if (owed && ++misses >= 2) return silent()
     owed = true
-    if (socket.readyState !== 1) return // still opening: it owes the open
+    if (opening) return // still opening: it owes the open
     try {
       socket.ping?.()
     } catch {
