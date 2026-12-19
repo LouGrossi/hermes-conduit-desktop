@@ -20714,20 +20714,20 @@
     "zh-Hans": "新建任务",
     "zh-Hant": "新增任務"
   },
-  "New workstreams start on this model. Work that’s already running keeps its own.": {
-    "de": "Neue Workstreams starten mit diesem Modell. Laufende Arbeit behält ihr eigenes.",
-    "es": "Los nuevos flujos de trabajo empiezan con este modelo. El trabajo que ya está en marcha conserva el suyo.",
-    "fr": "Les nouvelles tâches de fond démarrent avec ce modèle. Le travail déjà en cours garde le sien.",
-    "id": "Workstream baru dimulai dengan model ini. Pekerjaan yang sudah berjalan tetap memakai modelnya sendiri.",
-    "it": "I nuovi flussi di lavoro partono con questo modello. Il lavoro già in corso mantiene il suo.",
-    "ja": "新しいワークストリームはこのモデルで始まります。実行中の作業は元のモデルのままです。",
-    "ko": "새 워크스트림은 이 모델로 시작합니다. 이미 실행 중인 작업은 기존 모델을 유지합니다.",
-    "pl": "Nowe wątki pracy startują na tym modelu. Praca, która już trwa, zachowuje swój.",
-    "pt-BR": "Novos fluxos de trabalho começam com este modelo. O trabalho que já está em andamento mantém o seu.",
-    "ru": "Новые рабочие потоки запускаются на этой модели. Уже идущая работа сохраняет свою.",
-    "tr": "Yeni iş akışları bu modelle başlar. Zaten çalışan işler kendi modelini korur.",
-    "zh-Hans": "新的工作流将使用此模型启动。已在运行的工作保留其原有模型。",
-    "zh-Hant": "新的工作流將使用此模型啟動。已在執行的工作保留其原有模型。"
+  "New workstreams start on this model, and so does new work sent to an older one, unless you changed that one’s model in its chat. A turn that’s already running keeps its own.": {
+    "de": "Neue Workstreams starten mit diesem Modell, ebenso neue Arbeit für einen älteren, außer du hast dessen Modell in seinem Chat geändert. Ein laufender Durchgang behält sein eigenes.",
+    "es": "Los nuevos flujos de trabajo empiezan con este modelo, y también el trabajo nuevo enviado a uno anterior, salvo que hayas cambiado su modelo en su chat. Un turno que ya está en marcha conserva el suyo.",
+    "fr": "Les nouvelles tâches de fond démarrent avec ce modèle, tout comme le nouveau travail envoyé à une plus ancienne, sauf si vous avez changé son modèle dans sa discussion. Un tour déjà en cours garde le sien.",
+    "id": "Workstream baru dimulai dengan model ini, begitu juga pekerjaan baru yang dikirim ke workstream lama, kecuali kamu sudah mengganti modelnya di chatnya. Giliran yang sudah berjalan tetap memakai modelnya sendiri.",
+    "it": "I nuovi flussi di lavoro partono con questo modello, e così il nuovo lavoro inviato a uno più vecchio, a meno che tu non abbia cambiato il suo modello nella sua chat. Un turno già in corso mantiene il suo.",
+    "ja": "新しいワークストリームはこのモデルで始まります。以前のワークストリームに送った新しい作業も同様ですが、そのチャットでモデルを変更した場合はそのままです。実行中のターンは元のモデルのままです。",
+    "ko": "새 워크스트림은 이 모델로 시작하며, 이전 워크스트림에 보낸 새 작업도 마찬가지입니다. 단, 그 채팅에서 모델을 직접 바꾼 경우는 제외합니다. 이미 실행 중인 턴은 기존 모델을 유지합니다.",
+    "pl": "Nowe wątki pracy startują na tym modelu, tak samo nowa praca wysłana do starszego, chyba że zmieniłeś jego model w jego czacie. Tura, która już trwa, zachowuje swój.",
+    "pt-BR": "Novos fluxos de trabalho começam com este modelo, assim como um trabalho novo enviado a um mais antigo, a menos que você tenha trocado o modelo dele no chat dele. Um turno que já está em andamento mantém o seu.",
+    "ru": "Новые рабочие потоки запускаются на этой модели, как и новая работа, отправленная в более старый, если только вы не сменили его модель в его чате. Уже идущий ход сохраняет свою.",
+    "tr": "Yeni iş akışları bu modelle başlar; daha eski bir iş akışına gönderilen yeni iş de öyle, meğer ki onun modelini kendi sohbetinde değiştirmiş olasın. Zaten çalışan bir tur kendi modelini korur.",
+    "zh-Hans": "新的工作流将使用此模型启动，发给较早工作流的新工作也会改用它，除非你已在该工作流的聊天中换过模型。正在运行的一轮保留其原有模型。",
+    "zh-Hant": "新的工作流將使用此模型啟動，傳給較早工作流的新工作也會改用它，除非你已在該工作流的聊天中換過模型。正在執行的一輪保留其原有模型。"
   },
   "Next look": {
     "de": "Nächste Durchsicht",
