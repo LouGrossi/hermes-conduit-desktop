@@ -93,7 +93,64 @@ it('takes part of a bold or italic phrase out of it, the rest kept (desktop#2096
   expect(at('`**hello world**`', 'world', 'bold')).toBe('`**hello **world****`')
   expect(at('**hello _big tall world_ now**', 'tall', 'bold')).toBe('**hello _big **tall** world_ now**')
   expect(at('**hello🙂world**', 'world', 'bold')).toBe('**hello🙂**world****')
-  expect(at('**hello world\\\nnext**', 'hello', 'bold')).toBe('****hello** world\\\nnext**')
+  expect(at('**hello world\\\nnext**', 'world', 'bold')).toBe('**hello **world**\\\nnext**')
+})
+
+it('wraps instead of splitting in code, across a lone CR, and splits after an even backslash run (#4967)', () => {
+  const at = (text: string, part: string, format: 'bold' | 'italic') => {
+    const start = text.indexOf(part)
+    const edit = formatDocument(text, start, start + part.length, format)
+    expect(edit.text.slice(edit.start, edit.end)).toBe(part)
+    return edit.text
+  }
+  // A fenced code block, even past a blank line, or a code span whose backticks are on other lines: its stars are code.
+  expect(at('```\n**hello world**\n```', 'world', 'bold')).toBe('```\n**hello **world****\n```')
+  expect(at('~~~\n\n**hello world**\n~~~', 'world', 'bold')).toBe('~~~\n\n**hello **world****\n~~~')
+  expect(at('`a\n**hello world**\nb`', 'world', 'bold')).toBe('`a\n**hello **world****\nb`')
+  expect(at('```\r\n**hello world**\r\n```', 'world', 'bold')).toBe('```\r\n**hello **world****\r\n```')
+  // After the fence closes, or a paragraph away from a code span, the phrase still splits.
+  expect(at('```\ncode\n```\n\n**hello world**', 'world', 'bold')).toBe('```\ncode\n```\n\n**hello** world')
+  expect(at('`code`\n\n**hello world**', 'world', 'bold')).toBe('`code`\n\n**hello** world')
+  // A fence ends the paragraph, so prose right beside one, with no blank line, splits too.
+  expect(at('```\ncode\n```\n**hello world**', 'world', 'bold')).toBe('```\ncode\n```\n**hello** world')
+  expect(at('**hello world**\n```\ncode\n```', 'world', 'bold')).toBe('**hello** world\n```\ncode\n```')
+  // A lone CR ends a line like LF; CRLF lines still split.
+  expect(at('**hello\rworld**', 'world', 'bold')).toBe('**hello\r**world****')
+  expect(at('**a\rb c**', 'b', 'bold')).toBe('**a\r**b** c**')
+  expect(at('**hello world**\r\nnext', 'world', 'bold')).toBe('**hello** world\r\nnext')
+  // An even backslash run is literal backslashes, so the mark after it counts; an odd one still escapes it.
+  expect(at('**hello\\\\ world**', 'world', 'bold')).toBe('**hello\\\\** world')
+  expect(at('**hello\\\\\\ world**', 'world', 'bold')).toBe('**hello\\\\\\ **world****')
+  expect(at('*hello\\\\ world*', 'world', 'italic')).toBe('*hello\\\\* world')
+  // A selection ending in an even run splits too; one ending in an odd run would escape the mark after it, so it wraps as before.
+  expect(at('**hello\\\\ world**', 'hello\\\\', 'bold')).toBe('hello\\\\ **world**')
+  expect(at('**hello\\\\\\ world**', 'hello\\\\\\', 'bold')).toBe('****hello\\\\\\** world**')
+  // A fence in a list item or a blockquote is code too.
+  expect(at('- ~~~\n  **hello world**\n  ~~~', 'world', 'bold')).toBe('- ~~~\n  **hello **world****\n  ~~~')
+  expect(at('> ~~~\n> **hello world**\n> ~~~', 'world', 'bold')).toBe('> ~~~\n> **hello **world****\n> ~~~')
+  // A heading, a list item or a blockquote ends the paragraph, so a code span in the one before doesn't count.
+  expect(at('- `code`\n- **hello world**', 'world', 'bold')).toBe('- `code`\n- **hello** world')
+  expect(at('# `code`\n**hello world**', 'world', 'bold')).toBe('# `code`\n**hello** world')
+  expect(at('`code`\n> **hello world**', 'world', 'bold')).toBe('`code`\n> **hello** world')
+  // A fence-like line in another container doesn't close a fence, so the lines after it are still code.
+  expect(at('~~~\n> ~~~\n**hello world**\n~~~', 'world', 'bold')).toBe('~~~\n> ~~~\n**hello **world****\n~~~')
+  expect(at('~~~\n- ~~~\n**hello world**\n~~~', 'world', 'bold')).toBe('~~~\n- ~~~\n**hello **world****\n~~~')
+  // A fence line indented four spaces or more is the block's content, not its closing fence.
+  expect(at('~~~\ncode\n    ~~~\n**hello world**\n~~~', 'world', 'bold')).toBe('~~~\ncode\n    ~~~\n**hello **world****\n~~~')
+  expect(at('  ~~~\ncode\n    ~~~\n**hello world**\n  ~~~', 'world', 'bold')).toBe('  ~~~\ncode\n    ~~~\n**hello **world****\n  ~~~')
+  expect(at('~~~\n\t~~~\n**hello world**\n~~~', 'world', 'bold')).toBe('~~~\n\t~~~\n**hello **world****\n~~~')
+  expect(at('> ~~~\n\t> ~~~\n> **hello world**\n> ~~~', 'world', 'bold')).toBe('> ~~~\n\t> ~~~\n> **hello **world****\n> ~~~')
+  // A heading or a list item in a blockquote, or a heading in a list item, ends the paragraph too.
+  expect(at('># `code`\n**hello world**', 'world', 'bold')).toBe('># `code`\n**hello** world')
+  expect(at('- # `code`\n**hello world**', 'world', 'bold')).toBe('- # `code`\n**hello** world')
+  expect(at('> - `code`\n> - **hello world**', 'world', 'bold')).toBe('> - `code`\n> - **hello** world')
+  expect(at('> # `code`\n> **hello world**', 'world', 'bold')).toBe('> # `code`\n> **hello** world')
+  // An empty list item can't interrupt a paragraph, so a code span's backtick counts across it. The scan
+  // doesn't pair backticks, so a backtick after the phrase wraps it too, though that one is still emphasis.
+  expect(at('`a\n*\n**hello world**', 'world', 'bold')).toBe('`a\n*\n**hello **world****')
+  expect(at('**hello world**\n*\n`code`', 'world', 'bold')).toBe('**hello **world****\n*\n`code`')
+  // A lazy continuation line is still the item's paragraph, so its code span may cross into it.
+  expect(at('- `a\n**hello world**`', 'world', 'bold')).toBe('- `a\n**hello **world****`')
 })
 
 it('leaves the text alone where a run of the same mark or a mixed run already touches the selection (desktop#2096)', () => {

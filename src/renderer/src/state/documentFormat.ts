@@ -120,12 +120,12 @@ export function formatDocument(text: string, start: number, end: number, format:
  *  two stars toggle bold, an odd run toggles italic. `'marks'` says a phrase in this mark was found but
  *  holds another mark, so it can't be split. */
 function markedSpan(text: string, left: number, right: number, format: 'bold' | 'italic'): { open: number; close: number } | 'marks' | null {
-  // A selection ending in a backslash would escape the mark put after it
-  if (text.slice(left, right).includes('\n') || text[right - 1] === '\\') return null
-  const lineStart = left === 0 ? 0 : text.lastIndexOf('\n', left - 1) + 1
-  const lineEnd = text.indexOf('\n', right) < 0 ? text.length : text.indexOf('\n', right)
-  // Stars in a code span are code, so a line with one is wrapped as before
-  if (text.slice(lineStart, lineEnd).includes('`')) return null
+  // A selection ending in an unescaped backslash would escape the mark put after it. A lone CR ends a line too.
+  if (/[\r\n]/.test(text.slice(left, right)) || escaped(text, right)) return null
+  const lineStart = startOfLine(text, left)
+  const lineEnd = endOfLine(text, right)
+  // Stars in code are code, so a line in a fenced block or near a code span is wrapped as before
+  if (inCode(text, lineStart)) return null
   const toggles = (run: number) => format === 'bold' ? Math.floor(run / 2) % 2 === 1 : run % 2 === 1
   let on = false
   let open = -1
@@ -172,7 +172,7 @@ const pureCloser = (run: { opens: boolean; closes: boolean }) => run.closes && !
 function runRole(text: string, from: number, to: number): { opens: boolean; closes: boolean; openStars: number; closeStars: number } {
   const none = { opens: false, closes: false, openStars: 0, closeStars: 0 }
   if (to <= from || (from > 0 && text[from - 1] === '*') || text[to] === '*') return none
-  const lineStart = from === 0 ? 0 : text.lastIndexOf('\n', from - 1) + 1
+  const lineStart = startOfLine(text, from)
   const stack: number[] = []
   let opens = false
   let closes = false
@@ -205,7 +205,105 @@ function runRole(text: string, from: number, to: number): { opens: boolean; clos
   }
   return { opens, closes, openStars, closeStars }
 }
+/** Where the line holding `at` starts, or ends: after or at an LF, a CR or a CRLF. */
+const startOfLine = (text: string, at: number) => Math.max(text.lastIndexOf('\n', at - 1), text.lastIndexOf('\r', at - 1)) + 1
+function endOfLine(text: string, at: number): number {
+  const lf = text.indexOf('\n', at), cr = text.indexOf('\r', at)
+  return Math.min(lf < 0 ? text.length : lf, cr < 0 ? text.length : cr)
+}
 
+// A fence may sit in a blockquote or a list item (`> ~~~`, `- ~~~`), so their markers and the indent are
+// skipped first. An indented code block's line then reads as a fence too, which only wraps more.
+const MARKERS = /^(?:[ \t]*(?:>|[-+*](?=[ \t])|\d{1,9}[.)](?=[ \t])))*/
+const CONTAINER = /^(?:[ \t]*(?:>|[-+*](?=[ \t])|\d{1,9}[.)](?=[ \t])))*[ \t]*/
+const FENCE = /^(`{3,}|~{3,})/
+// `base` is the container's content column: after its last marker and the one blank that follows it
+type Fence = { fence: string; quotes: number; base: number }
+const fenceIn = (line: string) => {
+  const prefix = CONTAINER.exec(line)![0]
+  const markers = MARKERS.exec(line)![0].length
+  const base = markers && markers < prefix.length ? markers + 1 : markers
+  const body = line.slice(prefix.length)
+  const fence = FENCE.exec(body)
+  return fence ? { fence: fence[1], rest: body.slice(fence[0].length), quotes: prefix.split('>').length - 1, indent: prefix.length, tab: prefix.includes('\t'), base, item: /[-+*\d]/.test(prefix) } : null
+}
+/** The fence a line opens, if it opens one: a backtick fence's info string can't hold a backtick. */
+function fenceOpened(line: string): Fence | null {
+  const open = fenceIn(line)
+  return open && !(open.fence[0] === '`' && open.rest.includes('`')) ? { fence: open.fence, quotes: open.quotes, base: open.base } : null
+}
+/** Whether a line closes the fence: the same character, at least as many, and nothing after, in the
+ *  fence's own blockquote and not a new list item, so `> ~~~` in a top-level block is still code, and
+ *  indented at most three spaces in that container, whatever the opener's own indent, so a `    ~~~` in the
+ *  block is too. A tab reaches column 4, so a closer with one anywhere before its fence stays code. */
+function fenceClosed(line: string, open: Fence): boolean {
+  const close = fenceIn(line)
+  return !!close && !close.item && close.quotes === open.quotes && !close.tab && close.indent <= open.base + 3 && close.fence[0] === open.fence[0] &&
+    close.fence.length >= open.fence.length && !close.rest.trim()
+}
+
+const HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/
+// An empty list item can't interrupt a paragraph, so only an item with text after its marker ends one
+const ITEM = /^ {0,3}(?:[-+*]|\d{1,9}[.)])[ \t]+\S/
+const QUOTE = /^ {0,3}>/
+/** A line without its blockquote markers, so a heading or a list item in a quote reads as one, and without
+ *  its list markers too (`bare`), so a heading in a list item does. */
+const unquote = (line: string) => line.replace(/^(?: {0,3}>[ \t]?)*/, '')
+const bare = (line: string) => line.replace(/^(?: {0,3}(?:>|(?:[-+*]|\d{1,9}[.)])(?=[ \t]))[ \t]?)*/, '')
+/** Whether a paragraph ends between two lines, so a code span can't run across them: a blank line, a
+ *  heading on either, or a list item, blockquote or fence starting the second, in a quote or not. A plain
+ *  line after a quote or a list item is a lazy continuation of it, so the paragraph goes on. */
+function paragraphBreak(line: string, next: string): boolean {
+  const here = unquote(line), there = unquote(next)
+  return !here.trim() || !there.trim() || HEADING.test(bare(line)) || HEADING.test(bare(next)) || ITEM.test(there) ||
+    (QUOTE.test(next) && !QUOTE.test(line)) || !!fenceOpened(next)
+}
+
+/** Whether the line starting at `lineStart` is code, or may be: inside (or on) a fenced code block, or in a
+ *  paragraph with a backtick on any of its lines, since a code span's backticks can sit on other lines. A
+ *  fence, a heading, a list item or a blockquote ends a paragraph, so their backticks don't count for the
+ *  prose beside them. */
+function inCode(text: string, lineStart: number): boolean {
+  const lines: { start: number; line: string }[] = []
+  let from = 0
+  for (const each of text.matchAll(/\r\n|\r|\n/g)) {
+    lines.push({ start: from, line: text.slice(from, each.index) })
+    from = each.index + each[0].length
+  }
+  lines.push({ start: from, line: text.slice(from) })
+  const index = lines.findIndex(each => each.start === lineStart)
+  if (index < 0) return true
+  // Which lines before this one are a fenced block's, its fences included
+  const fenced: boolean[] = []
+  let fence: Fence | null = null
+  for (let k = 0; k <= index; k++) {
+    const line = lines[k].line
+    if (fence) {
+      if (fenceClosed(line, fence)) fence = null
+      if (k === index) return true
+      fenced[k] = true
+      continue
+    }
+    const open = fenceOpened(line)
+    if (open) {
+      if (k === index) return true
+      fence = open
+      fenced[k] = true
+    }
+  }
+  let first = index
+  while (first > 0 && !fenced[first - 1] && !paragraphBreak(lines[first - 1].line, lines[first].line)) first--
+  let last = index
+  while (last < lines.length - 1 && !paragraphBreak(lines[last].line, lines[last + 1].line)) last++
+  return lines.slice(first, last + 1).some(each => each.line.includes('`'))
+}
+
+/** Whether the character at `at` is escaped: an odd run of backslashes before it (an even run is literal backslashes). */
+function escaped(text: string, at: number): boolean {
+  let run = 0
+  while (at - run - 1 >= 0 && text[at - run - 1] === '\\') run++
+  return run % 2 === 1
+}
 
 /** The whole character (an emoji's both halves) at, or just before, a UTF-16 index. */
 const charAt = (text: string, at: number) => { const code = text.codePointAt(at); return code === undefined ? undefined : String.fromCodePoint(code) }
@@ -214,15 +312,15 @@ const charBefore = (text: string, at: number) =>
 const blank = (c: string | undefined) => c === undefined || /\s/.test(c)
 const punctuation = (c: string | undefined) => c !== undefined && /[\p{P}\p{S}]/u.test(c)
 
-/** CommonMark's flanking rules for the star run at [from, to): whether it can open emphasis. A run after a
- *  backslash is escaped. */
+/** CommonMark's flanking rules for the star run at [from, to): whether it can open emphasis. A run after an
+ *  odd run of backslashes is escaped. */
 function canOpen(text: string, from: number, to: number): boolean {
   const before = charBefore(text, from), after = charAt(text, to)
-  return before !== '\\' && !blank(after) && (!punctuation(after) || blank(before) || punctuation(before))
+  return !escaped(text, from) && !blank(after) && (!punctuation(after) || blank(before) || punctuation(before))
 }
 
 /** Whether the star run at [from, to) can close emphasis. */
 function canClose(text: string, from: number, to: number): boolean {
   const before = charBefore(text, from), after = charAt(text, to)
-  return before !== '\\' && !blank(before) && (!punctuation(before) || blank(after) || punctuation(after))
+  return !escaped(text, from) && !blank(before) && (!punctuation(before) || blank(after) || punctuation(after))
 }
