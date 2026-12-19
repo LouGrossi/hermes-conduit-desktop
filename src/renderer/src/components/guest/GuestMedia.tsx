@@ -10,9 +10,20 @@ import type { GuestCardsRow, GuestFileRow } from '@shared/guestFiles'
 import type { GuestFileOutcome } from '@shared/guestTypes'
 import { boardFrom } from '../../state/boards'
 import { BoardFollowUps, BoardView } from '../BoardView'
+import { BytesViewer, type ViewedBytes } from '../FileViewer'
 import { Markdown } from '../Markdown'
 import { Icon } from '../icons'
 import { guestFileSize } from '../../state/guestCopy'
+import { blobToBase64 } from '../../state/voice'
+
+/** A fetched file's bytes for Conduit's viewer, read from the address it's served at. Someone else's file is shown, never run. */
+function readFetched(url: string, file: GuestFileRow): () => Promise<ViewedBytes | null> {
+  return async () => {
+    const response = await fetch(url)
+    if (!response.ok) return null
+    return { name: file.name, mime: file.mime || 'application/octet-stream', base64: await blobToBase64(await response.blob()) }
+  }
+}
 
 /** Each file's outcome, kept for the window's life: a chat opened again draws them at once. */
 const outcomes = new Map<string, GuestFileOutcome>()
@@ -58,12 +69,16 @@ function Unavailable({ failed, onRetry }: { failed: boolean; onRetry: () => void
 
 function GuestPicture({ owner, file }: { owner: string; file: GuestFileRow }) {
   const { outcome, fetchNow } = useGuestFile(owner, file, true)
+  const [viewing, setViewing] = useState(false)
   if (outcome && outcome !== 'fetching' && outcome.kind !== 'ready') return <Unavailable failed={outcome.kind === 'failed'} onRetry={() => void fetchNow()} />
   if (outcome && outcome !== 'fetching') {
     return (
-      <button type="button" className="guest-picture" onClick={() => void window.conduit.guest.openFile(owner, file)} title={file.name}>
-        <img src={outcome.url} alt={file.name} />
-      </button>
+      <>
+        <button type="button" className="guest-picture" onClick={() => setViewing(true)} title={file.name}>
+          <img src={outcome.url} alt={file.name} />
+        </button>
+        {viewing ? <BytesViewer read={readFetched(outcome.url, file)} name={file.name} onClose={() => setViewing(false)} /> : null}
+      </>
     )
   }
   return <span className="guest-picture placeholder" role="img" aria-label={file.name} />
@@ -82,10 +97,11 @@ function GuestSound({ owner, file }: { owner: string; file: GuestFileRow }) {
 
 function GuestFileLine({ owner, file }: { owner: string; file: GuestFileRow }) {
   const { outcome, fetchNow } = useGuestFile(owner, file, false)
+  const [viewing, setViewing] = useState<string | null>(null)
   const open = async () => {
     if (outcome === 'fetching') return
     const fetched = outcome?.kind === 'ready' ? outcome : await fetchNow()
-    if (fetched.kind === 'ready') void window.conduit.guest.openFile(owner, file)
+    if (fetched.kind === 'ready') setViewing(fetched.url)
   }
   return (
     <div className="guest-file-row">
@@ -94,7 +110,11 @@ function GuestFileLine({ owner, file }: { owner: string; file: GuestFileRow }) {
         <span className="guest-file-name">{file.name}</span>
         <span className="hint">{outcome === 'fetching' ? t('Opening…') : guestFileSize(file.size)}</span>
       </button>
+      {outcome && outcome !== 'fetching' && outcome.kind === 'ready' ? (
+        <button type="button" className="link-button guest-file-save" onClick={() => void window.conduit.guest.saveFile(owner, file)}>{t('Download')}</button>
+      ) : null}
       {outcome && outcome !== 'fetching' && outcome.kind !== 'ready' ? <Unavailable failed={outcome.kind === 'failed'} onRetry={() => void open()} /> : null}
+      {viewing ? <BytesViewer read={readFetched(viewing, file)} name={file.name} onClose={() => setViewing(null)} /> : null}
     </div>
   )
 }

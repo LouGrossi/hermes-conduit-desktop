@@ -120,3 +120,13 @@ describe('guest downloads', () => {
     expect(existsSync(join(root, OWNER))).toBe(false)
   })
 })
+
+describe("a bot's file is never run", () => {
+  it('no guest handler opens a file with the system', async () => {
+    const { readFileSync } = await import('node:fs')
+    const source = readFileSync(new URL('../src/main/index.ts', import.meta.url), 'utf8')
+    const guestHandlers = source.split('ipcMain.handle(IPC.guest').slice(1).map((h) => h.split('ipcMain.handle(')[0])
+    expect(guestHandlers.length).toBeGreaterThan(5)
+    for (const handler of guestHandlers) expect(handler).not.toMatch(/shell\.open(Path|External)/)
+  })
+})

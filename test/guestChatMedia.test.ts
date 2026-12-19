@@ -11,6 +11,7 @@ import { settle } from './hookHarness'
 
 const sends: unknown[][] = []
 const stages: unknown[][] = []
+const saves: unknown[][] = []
 let page: unknown = { messages: [], more: false }
 let stageAnswer: (name: string) => Promise<unknown> = async (name) => ({ ok: true, value: { upload: '20261219-' + 'a'.repeat(32), name, size: 4, mime: 'image/png', kind: 'image' } })
 
@@ -26,7 +27,7 @@ let stageAnswer: (name: string) => Promise<unknown> = async (name) => ({ ok: tru
     unstage: async () => undefined,
     file: async () => ({ kind: 'ready', url: 'conduit-file://gabc/file.png' }),
     avatar: async (_owner: string, bot: string) => (bot === 'furina' ? 'conduit-file://gface/avatar.png' : null),
-    openFile: async () => true,
+    saveFile: async (...args: unknown[]) => { saves.push(args); return 'saved' },
     stop: async () => ({ ok: true, value: null }),
     answer: async () => ({ ok: true, value: null }),
     sync: async () => undefined,
@@ -72,6 +73,29 @@ describe('guest chat media', () => {
     expect(host.querySelector('.guest-picture img')?.getAttribute('src')).toBe('conduit-file://gabc/file.png')
     expect(host.querySelectorAll('.guest-picture.missing')).toHaveLength(2)
     unmount()
+    page = { messages: [], more: false }
+  })
+
+  it("opens a bot's file in Conduit's viewer and never runs it", async () => {
+    const opened: unknown[] = []
+    ;(window.conduit as unknown as { guest: Record<string, unknown> }).guest.openFile = async (...args: unknown[]) => { opened.push(args); return true }
+    const realFetch = globalThis.fetch
+    globalThis.fetch = (async () => new Response(new Uint8Array([104, 105]))) as typeof fetch
+    page = { messages: [{ id: 1, role: 'assistant', text: 'Here', at: 1, author: null, truncated: false,
+      files: [{ file: 'f.' + '3'.repeat(32), name: 'setup.exe', size: 10, mime: 'application/octet-stream', kind: 'file' }], cards: null, missingPictures: 0 }], more: false }
+    const { host, unmount } = await mount(['files'])
+    await settle()
+    await act(async () => (host.querySelector('button.guest-file') as HTMLButtonElement).click())
+    await settle()
+    expect(opened).toHaveLength(0)
+    expect(document.querySelector('.file-viewer[role="dialog"]')).not.toBeNull()
+    saves.length = 0
+    const save = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Download') as HTMLButtonElement
+    await act(async () => save.click())
+    expect(saves[0]?.[1]).toMatchObject({ name: 'setup.exe' })
+    unmount()
+    document.querySelectorAll('.file-viewer').forEach((n) => n.closest('[data-over-window]')?.remove() ?? n.remove())
+    globalThis.fetch = realFetch
     page = { messages: [], more: false }
   })
 

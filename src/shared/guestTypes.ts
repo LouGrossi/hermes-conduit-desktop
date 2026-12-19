@@ -66,7 +66,8 @@ export interface GuestApi {
   /** A bot's picture's address, once fetched; null for the starter face. */
   avatar(owner: string, bot: string): Promise<string | null>
   /** Opens a fetched file with the computer's own app. */
-  openFile(owner: string, file: GuestFileRow): Promise<boolean>
+  /** Saves a fetched file where the person picks; a bot's file is never opened by the system, so it can't run. */
+  saveFile(owner: string, file: GuestFileRow): Promise<'saved' | 'cancelled' | 'failed'>
   setNotify(owner: string, on: boolean): Promise<void>
   stop(owner: string, turn: string): Promise<GuestOutcome<void>>
   answer(owner: string, turn: string, prompt: string, choice: string): Promise<GuestOutcome<void>>

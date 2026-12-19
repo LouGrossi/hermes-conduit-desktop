@@ -28,7 +28,9 @@ class FakeOwner implements GuestUploading {
   async attach(upload: string) {
     this.attaches += 1
     if (this.refuse) throw new GuestRequestError(this.refuse)
-    const held = this.held.get(upload) ?? new Set()
+    // As the plugin answers an upload none of whose chunks came.
+    if (!this.held.has(upload)) throw new GuestRequestError('no_upload')
+    const held = this.held.get(upload)!
     const missing = Array.from({ length: this.of }, (_, i) => i).filter((i) => !held.has(i))
     return missing.length ? { stored: false as const, missing } : { stored: true as const, size: 0, name: 'x' }
   }
@@ -81,6 +83,36 @@ describe('guest uploads', () => {
     const relaunched = new GuestUploads(root, OWNER)
     await relaunched.store(owner, [staged.upload])
     expect(owner.chunks.map((c) => c.i)).toEqual([1])
+  })
+
+  it('resumes after a quit partway through the first round', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'gu-'))
+    const first = new GuestUploads(root, OWNER)
+    const staged = first.stage('menu.jpg', bytes(200_000), 'image/jpeg')
+    const owner = new FakeOwner()
+    const send = owner.uploadChunk.bind(owner)
+    owner.uploadChunk = async (chunk) => { if (chunk.i === 2) throw new GuestRequestError('unreachable'); return send(chunk) }
+    await expect(first.store(owner, [staged.upload])).rejects.toMatchObject({ code: 'unreachable' })
+    expect([...owner.held.get(staged.upload)!].sort()).toEqual([0, 1])
+    owner.uploadChunk = send
+    owner.chunks = []
+    const relaunched = new GuestUploads(root, OWNER)
+    await relaunched.store(owner, [staged.upload])
+    expect(owner.chunks.map((c) => c.i)).toEqual([2])
+  })
+
+  it('sends everything when the owner has none of a sent upload', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'gu-'))
+    const first = new GuestUploads(root, OWNER)
+    const staged = first.stage('menu.jpg', bytes(200_000), 'image/jpeg')
+    const owner = new FakeOwner()
+    const send = owner.uploadChunk.bind(owner)
+    owner.uploadChunk = async () => { throw new GuestRequestError('unreachable') }
+    await expect(first.store(owner, [staged.upload])).rejects.toMatchObject({ code: 'unreachable' })
+    owner.uploadChunk = send
+    owner.chunks = []
+    await new GuestUploads(root, OWNER).store(owner, [staged.upload])
+    expect(owner.chunks.map((c) => c.i).sort()).toEqual([0, 1, 2])
   })
 
   it('fails an item with its refusal code', async () => {

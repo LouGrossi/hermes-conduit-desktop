@@ -79,26 +79,36 @@ export class GuestUploads {
     const state = this.read(upload)
     if (!state) throw new GuestRequestError('upload_incomplete')
     const of = chunkCount(state.size)
+    // Marked sent before the first chunk goes, so a quit partway through asks the owner what it holds.
     let owed: number[] | null = null
     if (state.sent) {
       // Sent before (a quit, or a send that didn't take): ask the owner what it still needs first.
-      const held = await session.attach(upload)
-      if (held.stored) return { upload, name: state.name }
-      owed = held.missing.filter((i) => i < of)
+      const held = await this.attach(session, upload)
+      if (held === 'stored') return { upload, name: state.name }
+      owed = held && held.filter((i) => i < of)
+    } else {
+      state.sent = true
+      writeFileSync(join(this.dir(upload), 'state.json'), JSON.stringify(state), { mode: 0o600 })
     }
     const data = readFileSync(join(this.dir(upload), 'data'))
     for (let round = 0; round < ROUNDS; round += 1) {
-      await this.sendChunks(session, upload, state, data, owed ?? Array.from({ length: of }, (_, i) => i))
-      if (!state.sent) {
-        state.sent = true
-        writeFileSync(join(this.dir(upload), 'state.json'), JSON.stringify(state), { mode: 0o600 })
-      }
-      const held = await session.attach(upload)
-      if (held.stored) return { upload, name: state.name }
-      owed = held.missing.filter((i) => i < of)
-      if (!owed.length) owed = null
+      await this.sendChunks(session, upload, state, data, owed?.length ? owed : Array.from({ length: of }, (_, i) => i))
+      const held = await this.attach(session, upload)
+      if (held === 'stored') return { upload, name: state.name }
+      owed = held && held.filter((i) => i < of)
     }
     throw new GuestRequestError('bad_upload')
+  }
+
+  /** What the owner still needs of an upload: 'stored', the missing chunks, or null when it has none of it (`no_upload`). */
+  private async attach(session: GuestUploading, upload: string): Promise<'stored' | number[] | null> {
+    try {
+      const held = await session.attach(upload)
+      return held.stored ? 'stored' : held.missing
+    } catch (error) {
+      if (error instanceof GuestRequestError && error.code === 'no_upload') return null
+      throw error
+    }
   }
 
   private async sendChunks(session: GuestUploading, upload: string, state: UploadState, data: Buffer, owed: number[]): Promise<void> {

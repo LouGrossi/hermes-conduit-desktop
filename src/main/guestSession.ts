@@ -309,6 +309,12 @@ export class GuestSession {
   async send(chat: string, bot: string | null, text: string, retryOf: string | null = null,
     files: GuestUploadRef[] = [], voice: GuestVoiceRef | null = null): Promise<{ turn: string; chat: string }> {
     if (text.startsWith('/')) throw new GuestRequestError('slash_refused')
+    // A retry names the files and recording its message sent: they're still with the owner, so the same refs go again.
+    const retried = retryOf && !files.length && !voice ? this.sentTurns.get(retryOf) : undefined
+    if (retried) {
+      files = retried.files ?? []
+      voice = retried.voice ?? null
+    }
     if ((!text && !files.length && !voice) || [...text].length > MAX_TEXT) throw new GuestRequestError('too_large')
     const turn = 't' + randomId(21)
     this.access.openTurns.push({ turn, chat, bot: bot ?? '', text, lastContiguous: -1, sentAt: this.now(), retryOf, files, voice })

@@ -1021,7 +1021,7 @@ export const IPC = {
   guestUnstage: 'conduit:guest-unstage',
   guestFile: 'conduit:guest-file',
   guestAvatar: 'conduit:guest-avatar',
-  guestOpenFile: 'conduit:guest-open-file',
+  guestSaveFile: 'conduit:guest-save-file',
   guestSetNotify: 'conduit:guest-set-notify',
   pairStart: 'conduit:pair-start',
   pairConfirm: 'conduit:pair-confirm',

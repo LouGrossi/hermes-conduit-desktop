@@ -58,7 +58,7 @@ import { passkeysCantOpen } from '../preload/passkeyPage'
 import { HOST_PAGE_PRIVILEGES, attachedBrowserKind, browserFrameKind, confineBrowserPage, hostPageHost, hostPageKey, serveHostPages, type ShownDashboard } from './hostPages'
 import { chooseWallpaper, copyWallpaper, hasWallpaper, pruneWallpapers, removeWallpaper } from './wallpaper'
 import { FILE_SCHEME_PRIVILEGES, openPageInBrowser, pageTextForTab, serveViewedFiles, viewGuestFile, viewHostFile, viewStagedFile } from './viewFiles'
-import { MAX_FILES_PER_SEND, type GuestFileRow } from '../shared/guestFiles'
+import { MAX_FILES_PER_SEND, safeName, type GuestFileRow } from '../shared/guestFiles'
 import { isPagePath, pageDownloadDecision, type PageRead } from '../shared/viewFileRules'
 import { confineNavigation, openLinksInConduit } from './navigation'
 import { endSocket, LiveOwners, PAGE_CLOSED, PAGE_RELOADED, replacesPage, type LiveClose } from './liveOwners'
@@ -68,7 +68,7 @@ import { KeptHosts, keptRpcWritable, keptTapDropWritable, MAX_KEPT, pinnedHostMa
 import { hostToOpenInstead } from './downHostMove'
 import { readServerCertificate } from './serverCertificate'
 import { hostSpellings, isThisComputer, localSpelling, showOnComputerLabel } from './localFolders'
-import { readFile, stat, writeFile } from 'node:fs/promises'
+import { copyFile, readFile, stat, writeFile } from 'node:fs/promises'
 import { checkClientCertificate, readClientCertificate } from './clientCertificates'
 import { homedir, hostname } from 'node:os'
 import { hostFileName, hostFilePath, dataUrlBytes, streamToFile, isDashboardPage, kanbanAttachmentPath, chatExportPath, chatExportName, copyDown } from './hostFiles'
@@ -1927,11 +1927,18 @@ function registerIpc(): void {
   ipcMain.handle(IPC.guestAvatar, async (_event, owner: string, bot: string) => {
     try { return await guests.avatar(owner, String(bot ?? '')) } catch { return null }
   })
-  ipcMain.handle(IPC.guestOpenFile, async (_event, owner: string, file: GuestFileRow) => {
+  // A bot's file is someone else's: it opens in Conduit's viewer, and Download copies it where the person picks. Never the system's open, which would run a program.
+  ipcMain.handle(IPC.guestSaveFile, async (event, owner: string, file: GuestFileRow): Promise<'saved' | 'cancelled' | 'failed'> => {
     try {
       const fetched = await guests.fetchFile(owner, file)
-      return fetched.kind === 'ready' ? (await shell.openPath(fetched.path)) === '' : false
-    } catch { return false }
+      if (fetched.kind !== 'ready') return 'failed'
+      const window = BrowserWindow.fromWebContents(event.sender)
+      const name = safeName(String(file?.name ?? ''))
+      const picked = window ? await dialog.showSaveDialog(window, { defaultPath: name }) : await dialog.showSaveDialog({ defaultPath: name })
+      if (picked.canceled || !picked.filePath) return 'cancelled'
+      await copyFile(fetched.path, picked.filePath)
+      return 'saved'
+    } catch { return 'failed' }
   })
   ipcMain.handle(IPC.guestSetNotify, (_event, owner: string, on: boolean) => guests.setNotify(owner, on === true))
   ipcMain.handle(IPC.guestStop, (_event, owner: string, turn: string) => outcome(() => guests.stopTurn(owner, turn)))
