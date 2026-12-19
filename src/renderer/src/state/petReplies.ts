@@ -183,6 +183,7 @@ export function usePetReplies(
       const key = petOutKey(name)
       const search = ++searches
       const newer = () => (shown.get(key) ?? 0) > search
+      if (!live || !calls.current.saying || newer()) return
       // A workstream's end isn't said: its report comes back through the chat it was started from (Eric, 2026-12-19).
       if (await isWorkstream(calls.current.http, name, ids)) return
       if (!live || !calls.current.saying || newer()) return
