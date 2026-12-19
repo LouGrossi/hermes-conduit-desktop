@@ -80,4 +80,5 @@ it('takes part of a bold or italic phrase out of it, the rest kept (desktop#2096
   expect(at('**hello *big world* now**', 'world', 'bold')).toBe('**hello *big **world*** now**')
   expect(at('**one two** plain **three four**', 'two** plain **three', 'bold')).toBe('**one **two** plain **three** four**')
   expect(at('\\*hello world\\*', 'world', 'italic')).toBe('\\*hello *world*\\*')
+  expect(at('**ab\\*c**', 'ab', 'bold')).toBe('ab**\\*c**')
 })

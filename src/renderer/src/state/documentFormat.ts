@@ -93,8 +93,9 @@ function markedSpan(text: string, left: number, right: number, format: 'bold' | 
     // Its mark is the run's first stars, the ones that close the phrase
     if (toggles(run)) {
       // Only a phrase with no other marks in it: one that holds another (an italic inside the bold) or ends
-      // inside the selection is wrapped as before, since splitting it would cross those marks.
-      return /\*/.test(text.slice(open, i)) ? null : { open, close: i }
+      // inside the selection is wrapped as before, since splitting it would cross those marks. An escaped
+      // star is no mark.
+      return /\*/.test(text.slice(open, i).replace(/\\./g, '')) ? null : { open, close: i }
     }
     i += run
   }
