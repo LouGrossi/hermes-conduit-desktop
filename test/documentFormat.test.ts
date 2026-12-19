@@ -86,5 +86,10 @@ it('takes part of a bold or italic phrase out of it, the rest kept (desktop#2096
   expect(at('**hello, world**', 'hello', 'bold')).toBe('****hello**, world**')
   expect(at('**hello\\ world**', 'world', 'bold')).toBe('**hello\\ **world****')
   expect(at('2 * 3 * 4', '3', 'italic')).toBe('2 * *3* * 4')
+  // A line with a code span, or a phrase holding an underscore mark, wraps; an emoji beside a moved mark is a
+  // symbol, so the mark wouldn't count there either.
+  expect(at('`**hello world**`', 'world', 'bold')).toBe('`**hello **world****`')
+  expect(at('**hello _big tall world_ now**', 'tall', 'bold')).toBe('**hello _big **tall** world_ now**')
+  expect(at('**hello🙂world**', 'world', 'bold')).toBe('**hello🙂**world****')
   expect(at('**hello world\\\nnext**', 'hello', 'bold')).toBe('****hello** world\\\nnext**')
 })
