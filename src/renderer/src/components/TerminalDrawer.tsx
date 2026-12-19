@@ -146,7 +146,9 @@ export function TerminalDrawer({
       const row = parseRow(answer?.terminal)
       if (!row) throw new Error(t("The terminal didn't start."))
       setListed(current => (current !== 'loading' && !('error' in current) ? { ...current, terminals: [...current.terminals, row] } : current))
-      if (axis && shownId) setGroups(groups => joined(groups, shownId, axis, row.id))
+      // Beside the pane shown when the shell came back, not the one shown at the click.
+      const beside = shownRef.current
+      if (axis && beside) setGroups(groups => joined(groups, beside, axis, row.id))
       setZoomed(false)
       setActive(row.id)
       if (folded) onFold()
@@ -232,6 +234,8 @@ export function TerminalDrawer({
   }, [active, shownId, listed])
   const available = listed !== 'loading' && !('error' in listed) && listed.available
   const onBot = shownId === BOT_TAB
+  const shownRef = useRef(shownId)
+  shownRef.current = shownId
   const group = code && shownId ? groups.find(item => leaves(item).includes(shownId)) : undefined
   const panes = group ? leaves(group) : shownId ? [shownId] : []
   const geometry = layout((!zoomed && group) || shownId || '')
@@ -279,6 +283,15 @@ export function TerminalDrawer({
         }
       />}
       {failed && !onBot ? <div className="bench-note error-text" role="alert">{failed}</div> : null}
+      {/* Outside the body, so split panes (absolutely placed there) never cover it. */}
+      {!folded && readFailed && (!onBot || !terminals.length) && listed !== 'loading' && !('error' in listed) ? (
+        <div className="bench-note error-text">
+          {t('Couldn’t read the terminals: {reason}', { reason: readFailed })}
+          <button className="secondary small" onClick={() => void read()}>
+            {t('Try Again')}
+          </button>
+        </div>
+      ) : null}
       {/* Folded, the views stay mounted, so their shells keep their sockets and screens. */}
       <div className="bench-drawer-body" hidden={folded}>
         {code ? null : <BotCommands steps={steps} at={at} shown={onBot && !folded} />}
@@ -305,14 +318,6 @@ export function TerminalDrawer({
           </div>
         ) : null}
 
-        {readFailed && (!onBot || !terminals.length) && listed !== 'loading' && !('error' in listed) ? (
-          <div className="bench-note error-text">
-            {t('Couldn’t read the terminals: {reason}', { reason: readFailed })}
-            <button className="secondary small" onClick={() => void read()}>
-              {t('Try Again')}
-            </button>
-          </div>
-        ) : null}
         {all.map(row => (
           <TerminalView code={code} key={row.id} row={row} profile={profile} clients={clients}
             shown={geometry.boxes.has(row.id) && !folded} focused={row.id === shownId}

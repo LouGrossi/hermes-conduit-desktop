@@ -55,6 +55,8 @@ export function TerminalTabs({ rows, active, panes, zoomed, font, busy, availabl
   const split = panes.length > 1
   const zoomTitle = zoomed ? t('Restore panes') : t('Zoom pane')
   const focus = () => clients.get(active)?.focus()
+  const activeRef = useRef(active)
+  activeRef.current = active
   function dismiss() {
     setPanel(null)
     setMenu(null)
@@ -94,7 +96,6 @@ export function TerminalTabs({ rows, active, panes, zoomed, font, busy, availabl
     dismiss()
     setPanel('search')
     setMiss(false)
-    input.current?.select()
   }
   function find(backwards: boolean) {
     const terminal = clients.get(active)
@@ -137,7 +138,7 @@ export function TerminalTabs({ rows, active, panes, zoomed, font, busy, availabl
     if (!node || away) return
     const action = (event: Event) => {
       const key = (event as CustomEvent<string>).detail
-      if (key === 'search') search()
+      if (key === 'search') { if (panel !== 'rename') search() }
       else if (key === 'text-bigger') resize(font + 1)
       else if (key === 'text-smaller') resize(font - 1)
       else if (key === 'text-normal') resize(12.5)
@@ -149,7 +150,7 @@ export function TerminalTabs({ rows, active, panes, zoomed, font, busy, availabl
       const key = event.key.toLowerCase()
       const modKey = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && event.shiftKey && !event.metaKey
       if (key === 'escape' && (panel || menu)) end()
-      else if (event.ctrlKey && key === 'tab') step(ids, event.shiftKey ? -1 : 1)
+      else if (event.ctrlKey && key === 'tab' && panel !== 'rename') step(ids, event.shiftKey ? -1 : 1)
       else if (panel && panel !== 'search') return
       else if (modKey && key === 'd' && !(mac && event.altKey)) {
         if (available && !busy && !event.repeat && panes.length < 4) start((mac ? event.shiftKey : event.altKey) ? 'below' : 'right')
@@ -197,7 +198,10 @@ export function TerminalTabs({ rows, active, panes, zoomed, font, busy, availabl
               onContextMenu={(x, y) => showMenu(row.id, x, y)}>
               {on && panel === 'rename' ? <form onSubmit={async e => {
                 e.preventDefault()
-                if (!busy && name.trim() && await rename(row, name.trim())) end()
+                if (busy || !name.trim() || !await rename(row, name.trim())) return
+                // Leave a panel or tab picked while the rename was out alone.
+                setPending(open => (open?.id === row.id && open.kind === 'rename' ? null : open))
+                if (activeRef.current === row.id) clients.get(row.id)?.focus()
               }}>
                 <input aria-label={t('Rename')} autoFocus value={name} onFocus={e => e.target.select()}
                   onChange={e => setName(Array.from(e.target.value).slice(0, 80).join(''))} />
@@ -207,7 +211,8 @@ export function TerminalTabs({ rows, active, panes, zoomed, font, busy, availabl
                 <button role={panel === 'rename' ? undefined : 'tab'} aria-selected={panel === 'rename' ? undefined : on} tabIndex={on ? 0 : -1} title={row.title + (row.exited ? ' · ' + t('Ended') : '')}
                   onClick={() => select(row.id)} onDoubleClick={() => edit(row)}
                   aria-keyshortcuts="F2 Delete Backspace"
-                  onAuxClick={e => { if (e.button === 1) requestClose(row) }}
+                  onMouseDown={e => { if (e.button === 1) e.preventDefault() }}
+                  onAuxClick={e => { if (e.button === 1) { e.preventDefault(); requestClose(row) } }}
                   onKeyDown={e => {
                     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
                       const by = e.key === 'ArrowLeft' ? -1 : 1
@@ -276,7 +281,7 @@ export function TerminalTabs({ rows, active, panes, zoomed, font, busy, availabl
       {item(t('Close Tab'), () => requestClose(current), busy)}
     </div>}
     {panel === 'search' && <form className="terminal-inline" onSubmit={e => { e.preventDefault(); find(false) }}>
-      <input ref={input} type="search" aria-label={t('Search')} placeholder={t('Search')} autoFocus value={query}
+      <input ref={input} onFocus={e => e.target.select()} type="search" aria-label={t('Search')} placeholder={t('Search')} autoFocus value={query}
         onChange={e => { setQuery(e.target.value); setMiss(false) }}
         onKeyDown={e => { if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); find(true) } }} />
       {miss && <span role="status">{t('No matches')}</span>}
