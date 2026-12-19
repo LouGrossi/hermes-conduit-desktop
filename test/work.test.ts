@@ -293,12 +293,14 @@ describe('the workstream chats list (notifier issue 1732)', () => {
     expect(asked.at(-1)).toBe(`${W}?sessions_rev=def`)
   })
 
-  it('refuses an answer leaving out a list it does not hold, and asks plainly after', async () => {
+  it('asks plainly again for a list left out that it does not hold, and refuses one left out twice', async () => {
     forgetHeldSessions()
     const asked: string[] = []
     const answers: unknown[] = [
       { work: [], workstream_sessions: ['s1'], workstream_sessions_rev: 'abc' },
       { work: [], workstream_sessions_rev: 'zzz' },
+      { work: [], workstream_sessions: ['s1', 's2'], workstream_sessions_rev: 'zzz' },
+      { work: [], workstream_sessions_rev: 'nope' },
       { work: [], workstream_sessions: ['s1'] }
     ]
     const get = async (path: string) => {
@@ -306,10 +308,13 @@ describe('the workstream chats list (notifier issue 1732)', () => {
       return answers.shift()
     }
     await readWork('k', W, get)
-    await expect(readWork('k', W, get)).rejects.toThrow()
-    // A plugin before the revision: the list every time, nothing held.
-    expect(parseWork(await readWork('k', W, get)).sessionIds).toEqual(['s1'])
+    expect(parseWork(await readWork('k', W, get)).sessionIds).toEqual(['s1', 's2'])
     expect(asked).toEqual([W, `${W}?sessions_rev=abc`, W])
+    // Nothing held now for 'j': a plain ask that leaves it out is refused.
+    await expect(readWork('j', W, get)).rejects.toThrow()
+    // A plugin before the revision: the list every time, nothing held.
+    expect(parseWork(await readWork('j', W, get)).sessionIds).toEqual(['s1'])
+    expect(asked.slice(3)).toEqual([W, W])
   })
 
   it('holds a bounded number of lists', async () => {
