@@ -44,7 +44,8 @@ function providerNames(raw: unknown): string[] {
   for (const name of raw) {
     if (typeof name !== 'string') continue
     const trimmed = name.trim()
-    if (trimmed && trimmed.length <= 64 && !out.includes(trimmed)) out.push(trimmed)
+    // One provider spelled two ways is one: the first spelling stays.
+    if (trimmed && trimmed.length <= 64 && !out.some(kept => kept.toLowerCase() === trimmed.toLowerCase())) out.push(trimmed)
     if (out.length === 4) break
   }
   return out
