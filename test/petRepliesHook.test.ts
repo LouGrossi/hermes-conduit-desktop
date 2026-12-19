@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { renderHook, settle } from './hookHarness'
-import { PET_REPLY_POLL_MS, PET_REPLY_STALE_MS, usePetReplies } from '../src/renderer/src/state/petReplies'
+import { PET_REPLY_LIST_RETRY_MS, PET_REPLY_POLL_MS, PET_REPLY_STALE_MS, usePetReplies } from '../src/renderer/src/state/petReplies'
 
 afterEach(() => vi.useRealTimers())
 
@@ -240,7 +240,7 @@ describe("a desktop pet's reply", () => {
   })
 
   it('holds a pet still while its bot\'s work list can\'t be read, and sorts the chat once it can', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
     let fails = true
     const rpc = vi.fn(() => Promise.resolve({ sessions: [{ id: 'rt-work', session_key: 'ws-1', status: 'working', source: 'desktop' }] }))
     const http = vi.fn((_method: string, path: string) => {
@@ -251,11 +251,21 @@ describe("a desktop pet's reply", () => {
     await settle()
     await settle()
     expect([...h.result().working]).toEqual(['yae'])
-    fails = false
+    const listReads = () => http.mock.calls.filter(call => String(call[1]).startsWith('/api/plugins/conduit_push/workstreams')).length
+    // Not asked again on the very next read: a failed list waits a few reads.
     await act(async () => {
       vi.advanceTimersByTime(PET_REPLY_POLL_MS)
     })
     for (let i = 0; i < 4; i++) await settle()
+    expect(listReads()).toBe(1)
+    expect([...h.result().working]).toEqual(['yae'])
+    fails = false
+    for (let n = 0; n < PET_REPLY_LIST_RETRY_MS / PET_REPLY_POLL_MS; n++) {
+      await act(async () => {
+        vi.advanceTimersByTime(PET_REPLY_POLL_MS)
+      })
+      for (let i = 0; i < 4; i++) await settle()
+    }
     expect(h.result().working.size).toBe(0)
     h.unmount()
   })
