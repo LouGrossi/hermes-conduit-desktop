@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -216,5 +218,22 @@ describe('a link that names a file on the host', () => {
     expect(host.textContent).toContain('the scan')
     expect(host.textContent).toContain('the other')
     expect(host.textContent).toContain('decorated')
+  })
+})
+
+describe('a site’s icon on the dark window', () => {
+  const css = readFileSync(join(__dirname, '../src/renderer/src/styles/app.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const dark = /@media \(prefers-color-scheme: dark\) \{\s*\.link-favicon \{([^}]*)\}/.exec(css)?.[1] ?? ''
+
+  it('sits on a small light chip, so an icon drawn in its own near-black (GitHub’s octocat) reads', () => {
+    expect(dark).toMatch(/background: #f1f2f4;/)
+    expect(dark).toMatch(/border-radius: 4px;/)
+    // The icon keeps its 14 px; the chip adds 2 px either side and the text's line stays put.
+    expect(dark).toMatch(/width: 18px;\s*height: 18px;\s*padding: 2px;/)
+  })
+
+  it('is left bare on the light window, as before', () => {
+    expect(css).not.toMatch(/@media \(prefers-color-scheme: light\) \{\s*\.link-favicon/)
+    expect(css).toMatch(/\.link-favicon \{[^}]*width: 14px;[^}]*height: 14px;[^}]*vertical-align: -2px;/)
   })
 })

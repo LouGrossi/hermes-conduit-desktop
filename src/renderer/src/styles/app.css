@@ -8146,6 +8146,21 @@ a.file-link:hover {
   user-select: none;
 }
 
+/* On the dark window a site's own icon is often drawn in its own near-black (GitHub's octocat) and
+ * all but vanishes on the dark ground: a small light chip under it keeps any dark icon legible. The
+ * light window leaves icons bare, as before. The 18 px box is the 14 px icon with 2 px of chip
+ * either side (the page's border-box sizing keeps the image at 14 px). */
+@media (prefers-color-scheme: dark) {
+  .link-favicon {
+    width: 18px;
+    height: 18px;
+    padding: 2px;
+    border-radius: 4px;
+    background: #f1f2f4;
+    vertical-align: -4px;
+  }
+}
+
 /* Boards: the cards conduit_show showed */
 .shown {
   display: flex;
