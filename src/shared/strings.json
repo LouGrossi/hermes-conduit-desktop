@@ -20724,7 +20724,7 @@
     "ko": "새 워크스트림은 이 모델로 시작하며, 이전 워크스트림에 보낸 새 작업도 마찬가지입니다. 단, 그 채팅에서 모델을 직접 바꾼 경우는 제외합니다. 이미 실행 중인 턴은 기존 모델을 유지합니다.",
     "pl": "Nowe wątki pracy startują na tym modelu, tak samo nowa praca wysłana do starszego, chyba że zmieniłeś jego model w jego czacie. Tura, która już trwa, zachowuje swój.",
     "pt-BR": "Novos fluxos de trabalho começam com este modelo, assim como um trabalho novo enviado a um mais antigo, a menos que você tenha trocado o modelo dele no chat dele. Um turno que já está em andamento mantém o seu.",
-    "ru": "Новые рабочие потоки запускаются на этой модели, как и новая работа, отправленная в более старый, если только вы не сменили его модель в его чате. Уже идущий ход сохраняет свою.",
+    "ru": "Новые рабочие потоки запускаются на этой модели, как и новая работа, отправленная в более старый, если только вы не сменили его модель в его чате. Уже идущий ход сохраняет свою модель.",
     "tr": "Yeni iş akışları bu modelle başlar; daha eski bir iş akışına gönderilen yeni iş de öyle, meğer ki onun modelini kendi sohbetinde değiştirmiş olasın. Zaten çalışan bir tur kendi modelini korur.",
     "zh-Hans": "新的工作流将使用此模型启动，发给较早工作流的新工作也会改用它，除非你已在该工作流的聊天中换过模型。正在运行的一轮保留其原有模型。",
     "zh-Hant": "新的工作流將使用此模型啟動，傳給較早工作流的新工作也會改用它，除非你已在該工作流的聊天中換過模型。正在執行的一輪保留其原有模型。"
