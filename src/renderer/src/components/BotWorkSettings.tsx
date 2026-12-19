@@ -239,7 +239,7 @@ export function BotWorkSettings({ bot, botName, providers, host }: Props) {
               }}
             />
           </div>
-          <p className="meta">{t('New workstreams start on this model. Work that’s already running keeps its own.')}</p>
+          <p className="meta">{t('New workstreams start on this model, and so does new work sent to an older one, unless you changed that one’s model in its chat. A turn that’s already running keeps its own.')}</p>
         </section>
       ) : null}
 
