@@ -131,9 +131,10 @@ vi.mock('../src/main/pcExecutor', () => ({
     forget(session?: string) { drive.forget(session) }
   }
 }))
+const pcBots = vi.hoisted(() => ({ list: ['https://a.example\ndefault'] }))
 vi.mock('../src/main/settings', () => ({
   choosePcControl: vi.fn(() => true),
-  pcControlSettings: () => ({ on: true, name: '', bots: ['https://a.example\ndefault'], id: 'computer-1' })
+  pcControlSettings: () => ({ on: true, name: '', bots: pcBots.list, id: 'computer-1' })
 }))
 
 import { driver, stopDriver } from '../src/main/pcDriver'
@@ -415,6 +416,47 @@ describe('a click’s ask (Show me where)', () => {
     await expect(second).resolves.toBe('no')
     drive.runs[1].done()
     await two
+  })
+
+  it('unticking a bot closes its click’s ask, up or still waiting its turn', async () => {
+    stopControl(false)
+    const tickBots = (bots: string[]) => {
+      pcBots.list = bots
+      setPcControl({ bots })
+    }
+    tickBots(['https://a.example\ndefault', 'https://a.example\nzhongli'])
+    drive.path = '/driver'
+    drive.runs.length = 0
+    const one = runPcRequest(request('c7', { needs_ok: false, action: 'click' }))
+    const two = runPcRequest(request('c8', { needs_ok: false, profile: 'zhongli', bot: 'Zhongli', action: 'click' }))
+    await tick()
+    const first = drive.runs[0].confirm!(null, '', '')
+    const waiting = drive.runs[1].confirm!(null, '', '')
+    await new Promise(resolve => setTimeout(resolve, 80))
+    const card = windows.at(-1)!
+    // Zhongli unticked while its ask waits behind Furina's: it never shows.
+    tickBots(['https://a.example\ndefault'])
+    expect(card.destroyed).toBe(false)
+    card.navigate('conduit-ask://deny')
+    await expect(first).resolves.toBe('no')
+    await expect(waiting).resolves.toBe('no')
+    expect(windows.at(-1)).toBe(card)
+    drive.runs[0].done()
+    drive.runs[1].done()
+    await Promise.all([one, two])
+    // And with its card up: unticking closes it.
+    tickBots(['https://a.example\ndefault', 'https://a.example\nzhongli'])
+    const three = runPcRequest(request('c9', { needs_ok: false, profile: 'zhongli', bot: 'Zhongli', action: 'click' }))
+    await tick()
+    const up = drive.runs[2].confirm!(null, '', '')
+    await new Promise(resolve => setTimeout(resolve, 80))
+    const upCard = windows.at(-1)!
+    expect(decodeURIComponent(upCard.url)).toContain('Zhongli')
+    tickBots(['https://a.example\ndefault'])
+    await expect(up).resolves.toBe('no')
+    expect(upCard.destroyed).toBe(true)
+    drive.runs[2].done()
+    await three
   })
 })
 

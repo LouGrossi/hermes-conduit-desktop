@@ -323,6 +323,8 @@ export async function confirmClick(request: PcRequest, box: Box | null, what: st
     waitingToConfirm--
   }
   if (stops !== stopsAtStart) return 'stopped'
+  // Its bot unticked while it waited: closeAsks couldn't reach an ask that wasn't up yet.
+  if (!pcAllowed(pcControlSettings().bots, request.host, request.profile)) return 'no'
   const close = new AbortController()
   let shown: () => void = () => undefined
   const ready = new Promise<void>(resolve => (shown = resolve))
@@ -336,7 +338,13 @@ export async function confirmClick(request: PcRequest, box: Box | null, what: st
     shown()
     return 'stopped'
   }
-  const unoutline = outlineWhileAsking(box)
+  // An outline that can't be drawn still leaves the ask, so the hold above always ends.
+  let unoutline = () => {}
+  try {
+    unoutline = outlineWhileAsking(box)
+  } catch {
+    // Asked without the outline.
+  }
   const asked = new Promise<'yes' | 'no' | 'stopped'>(resolve => {
     let win: BrowserWindow | null = null
     const timer = setTimeout(() => close.abort(), CONFIRM_MS)
