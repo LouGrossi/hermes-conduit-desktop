@@ -86,7 +86,9 @@ describe('the look a drawn page is told, after the phone', () => {
       // a quote inside an unquoted value is text, so the tag ends at its >
       "<p data-x=a='>y</p>",
       // a title in SVG is no raw text
-      '<svg><title/></svg>'
+      '<svg><title/></svg>',
+      // a script in an SVG foreignObject is HTML again, so its text is raw text
+      '<svg><foreignObject><div><script>var s = "</svg><head>";</script></div></foreignObject></svg>'
     ]) {
       expect(withPrelude(`<!doctype html>${sample}${tail}`, 'P')).toBe(`<!doctype html>${sample}<html><head>P</head><body>x</body></html>`)
     }

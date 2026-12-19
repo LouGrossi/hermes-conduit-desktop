@@ -100,6 +100,8 @@ export function withPrelude(html: string, prelude: string): string {
 const RAW_TEXT = new Set(['script', 'style', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes', 'noscript'])
 /** Elements whose content the parser reads as SVG or MathML, where a `title` or a `style` is no raw text. */
 const FOREIGN = new Set(['svg', 'math'])
+/** Elements inside SVG or MathML whose content is HTML again (the parser's integration points). */
+const INTEGRATION = { svg: new Set(['foreignobject', 'desc', 'title']), math: new Set(['mi', 'mo', 'mn', 'ms', 'mtext', 'annotation-xml']) }
 const SPACE = /[\t\n\f\r ]/
 
 /** Whether the byte at `at` ends a tag name: HTML whitespace, `/`, `>` or the end. */
@@ -125,7 +127,8 @@ export function scanTags(html: string): { head: number | null; html: number | nu
   const found: { head: number | null; html: number | null } = { head: null, html: null }
   const count = html.length
   let template = 0
-  let foreign = 0
+  // the open SVG, MathML and integration-point elements, innermost last: the top says whether content is HTML
+  const nesting: { name: string; space: 'svg' | 'math' | 'html' }[] = []
   let at = 0
   while (at < count) {
     at = html.indexOf('<', at)
@@ -156,14 +159,24 @@ export function scanTags(html: string): { head: number | null; html: number | nu
     if (end === null) break
     const selfClosing = html[end - 2] === '/'
     if (name === 'template') template = closing ? Math.max(0, template - 1) : template + 1
-    if (FOREIGN.has(name) && !selfClosing) foreign = closing ? Math.max(0, foreign - 1) : foreign + 1
-    if (!closing && template === 0 && foreign === 0) {
+    // the element's own space decides raw text; its content's goes on the stack
+    const space = nesting.length ? nesting[nesting.length - 1].space : 'html'
+    const foreign = space !== 'html'
+    if (closing) {
+      const open = nesting.map(entry => entry.name).lastIndexOf(name)
+      if (open >= 0) nesting.length = open
+    } else if (!selfClosing) {
+      if (!foreign && FOREIGN.has(name)) nesting.push({ name, space: name as 'svg' | 'math' })
+      else if (foreign && INTEGRATION[space].has(name)) nesting.push({ name, space: 'html' })
+      else if (foreign && FOREIGN.has(name)) nesting.push({ name, space: name as 'svg' | 'math' })
+    }
+    if (!closing && template === 0 && !foreign && nesting.length === 0) {
       if (name === 'head' && found.head === null) found.head = end
       if (name === 'html' && found.html === null) found.html = end
     }
     if (found.head !== null) break
-    if (!closing && foreign === 0 && name === 'plaintext') break
-    if (!closing && foreign === 0 && RAW_TEXT.has(name)) {
+    if (!closing && !foreign && name === 'plaintext') break
+    if (!closing && !foreign && RAW_TEXT.has(name)) {
       const close = name === 'script' ? scriptEnd(html, end) : rawTextEnd(html, end, name)
       if (close === null) break
       at = close
