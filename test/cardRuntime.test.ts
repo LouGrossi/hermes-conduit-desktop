@@ -179,6 +179,22 @@ describe("a card's saves (CardStateSaver)", () => {
     expect(h.saved).toEqual(['b', 'c'])
   })
 
+  it('saves nothing more when the state goes back to what the host keeps while a save is on its way', async () => {
+    const h = host()
+    h.hold()
+    const saver = new CardStateSaver(h.post, 'a')
+    saver.want('b', 'b')
+    saver.flush()
+    saver.want('a', 'a')
+    saver.flush()
+    await settle()
+    h.release()
+    await settle()
+    await settle()
+    // The save on its way (b) lands, so a goes after it: the host ends with what the card shows.
+    expect(h.saved).toEqual(['b', 'a'])
+  })
+
   it('sends a failed save again on the next flush, not in a loop', async () => {
     const h = host([false])
     const saver = new CardStateSaver(h.post, 'a')
@@ -190,5 +206,21 @@ describe("a card's saves (CardStateSaver)", () => {
     saver.flush()
     await settle()
     expect(h.saved).toEqual(['b', 'b'])
+  })
+
+  it('sends a failed save again with the next change', async () => {
+    vi.useFakeTimers()
+    try {
+      const h = host([false])
+      const saver = new CardStateSaver(h.post, 'a', 10)
+      saver.want('b', 'b')
+      await vi.advanceTimersByTimeAsync(10)
+      expect(h.saved).toEqual(['b'])
+      saver.want('c', 'c')
+      await vi.advanceTimersByTimeAsync(10)
+      expect(h.saved).toEqual(['b', 'c'])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
