@@ -795,7 +795,13 @@ export class StudioServer {
           unchanged: e.unchanged ?? false,
           approved: e.approved,
           // agents leave the optional prompt out more often than not, and the person then never sees what made it
-          ...(e.prompt || e.mine ? {} : { prompt_missing: 'No prompt given. If a generator made this, publish the same file again with prompt (and tool): it is kept on this version, and the person sees it beside it.' })
+          ...(e.mine
+            ? {}
+            : !e.prompt
+              ? { prompt_missing: 'No prompt given. If a generator made this, publish the same file again with prompt (and tool): it is kept on this version, and the person sees it beside it.' }
+              : !e.tool
+                ? { prompt_missing: 'No tool given. Publish the same file again with tool, the generator the prompt was for: it is kept on this version, beside the prompt.' }
+                : {})
         }
       }
       case 'studio_need': {
