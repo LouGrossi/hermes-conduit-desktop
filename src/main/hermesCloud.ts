@@ -337,6 +337,7 @@ export class HermesCloud {
 
   /** `GET /api/agents`: the team's agents, and the addresses kept as theirs. */
   private async listAgents(): Promise<{ team?: string; agents: CloudAgent[] }> {
+    const epoch = this.epoch
     let token = await this.accessToken()
     if (!token) throw this.signInAgain()
     let body: Record<string, unknown>
@@ -354,6 +355,9 @@ export class HermesCloud {
         throw this.failure(retry)
       }
     }
+    // A sign-out or another sign-in meanwhile makes this list the last account's: it neither
+    // shows nor binds an address, so the new sign-in's agents stay its own.
+    if (epoch !== this.epoch) throw new CloudError(t('Sign-in was cancelled.'), 'failed')
     const rows = Array.isArray(body.agents) ? body.agents : []
     const agents: CloudAgent[] = []
     const bindings: Record<string, { agent: string; at: number }> = {}
