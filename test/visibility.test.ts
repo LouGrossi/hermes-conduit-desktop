@@ -109,10 +109,24 @@ describe('reads asked for by change events (issue 2102)', () => {
     expect(win.listeners.size).toBe(0)
   })
 
-  it('stop drops a read that was waiting', () => {
+  it('reads a change at once on return even right after a background read', () => {
+    const { win, read, reads } = setup('visible', false)
+    reads.changed()
+    vi.advanceTimersByTime(400)
+    expect(read).toHaveBeenCalledTimes(1)
+    reads.changed()
+    vi.advanceTimersByTime(1000)
+    win.focus(true)
+    vi.advanceTimersByTime(0)
+    expect(read).toHaveBeenCalledTimes(2)
+    reads.stop()
+  })
+
+  it('stop drops a read that was waiting, and later changes read nothing', () => {
     const { read, reads } = setup()
     reads.changed()
     reads.stop()
+    reads.changed()
     vi.advanceTimersByTime(60_000)
     expect(read).not.toHaveBeenCalled()
   })

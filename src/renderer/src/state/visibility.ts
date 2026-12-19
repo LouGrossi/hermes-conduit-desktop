@@ -36,24 +36,26 @@ type FocusWindow = Pick<Window, 'addEventListener' | 'removeEventListener'>
  * while the window has focus, and every `AWAY_READ_GAP_MS` while it doesn't,
  * so a burst of events never keeps a read waiting past the gap, nor makes one
  * read each. A change left unread when the window comes back to the front is
- * read at once. `stop` cancels what's waiting.
+ * read at once. `stop` cancels what's waiting, and later changes read nothing.
  */
 export function readOnChanges(
   read: () => void,
   delay: number,
   doc: FocusDocument = document,
   win: FocusWindow = window,
-  now: () => number = Date.now
+  now: () => number = () => performance.now()
 ): { changed: () => void; stop: () => void } {
   let timer: ReturnType<typeof setTimeout> | null = null
   let pending = false
   let last = -Infinity
+  let stopped = false
   const away = () => doc.visibilityState !== 'visible' || !doc.hasFocus()
+  /** When the next read may run, by a clock that never steps back. */
+  const due = () => last + (away() ? AWAY_READ_GAP_MS : CHANGE_READ_GAP_MS)
   const fire = () => {
     timer = null
-    const due = last + (away() ? AWAY_READ_GAP_MS : CHANGE_READ_GAP_MS)
-    if (now() < due) {
-      timer = setTimeout(fire, due - now())
+    if (now() < due()) {
+      timer = setTimeout(fire, due() - now())
       return
     }
     pending = false
@@ -62,22 +64,29 @@ export function readOnChanges(
   }
   const schedule = (wait: number) => {
     if (timer) return
-    timer = setTimeout(fire, Math.max(wait, last + (away() ? AWAY_READ_GAP_MS : CHANGE_READ_GAP_MS) - now()))
+    timer = setTimeout(fire, Math.max(wait, due() - now()))
   }
+  // Back in front, a change left unread reads now, whenever the last read was.
   const onFront = () => {
     if (!pending || away()) return
     if (timer) clearTimeout(timer)
-    timer = null
-    schedule(0)
+    timer = setTimeout(() => {
+      timer = null
+      pending = false
+      last = now()
+      read()
+    }, 0)
   }
   doc.addEventListener('visibilitychange', onFront)
   win.addEventListener('focus', onFront)
   return {
     changed: () => {
+      if (stopped) return
       pending = true
       schedule(delay)
     },
     stop: () => {
+      stopped = true
       if (timer) clearTimeout(timer)
       timer = null
       pending = false
