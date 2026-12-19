@@ -123,13 +123,14 @@ function list(value: unknown): Record<string, unknown>[] {
 }
 
 describe("a card's saves (CardStateSaver)", () => {
-  const host = (answers: boolean[] = []) => {
+  const host = (answers: Array<boolean | 'throws'> = []) => {
     const saved: unknown[] = []
     const held: Array<() => void> = []
     let holds = false
     const post = (state: unknown) => {
       saved.push(state)
       const answer = answers.length ? answers.shift()! : true
+      if (answer === 'throws') return Promise.reject(new Error('offline'))
       return holds ? new Promise<boolean>(resolve => held.push(() => resolve(answer))) : Promise.resolve(answer)
     }
     return {
@@ -179,7 +180,7 @@ describe("a card's saves (CardStateSaver)", () => {
     expect(h.saved).toEqual(['b', 'c'])
   })
 
-  it('saves nothing more when the state goes back to what the host keeps while a save is on its way', async () => {
+  it('sends the first values again after a save on its way overwrote them, so the host ends with what the card shows', async () => {
     const h = host()
     h.hold()
     const saver = new CardStateSaver(h.post, 'a')
@@ -222,5 +223,17 @@ describe("a card's saves (CardStateSaver)", () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('counts a save that throws as failed, so the next one still goes', async () => {
+    const h = host(['throws'])
+    const saver = new CardStateSaver(h.post, 'a')
+    saver.want('b', 'b')
+    saver.flush()
+    await settle()
+    expect(h.saved).toEqual(['b'])
+    saver.flush()
+    await settle()
+    expect(h.saved).toEqual(['b', 'b'])
   })
 })
