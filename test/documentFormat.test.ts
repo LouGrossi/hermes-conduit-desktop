@@ -58,3 +58,22 @@ it('keeps the one blank line already after the selection in a CRLF file (desktop
   const edit = formatDocument('line1\r\n\r\nline2', 0, 5, 'table')
   expect(edit.text).toBe('line1\r\n\n| Column 1 | Column 2 |\n| --- | --- |\n|  |  |\n\r\nline2')
 })
+
+it('takes part of a bold or italic phrase out of it, the rest kept (desktop#2096)', () => {
+  const at = (text: string, part: string, format: 'bold' | 'italic') => {
+    const start = text.indexOf(part)
+    const edit = formatDocument(text, start, start + part.length, format)
+    expect(edit.text.slice(edit.start, edit.end)).toBe(part)
+    return edit.text
+  }
+  expect(at('**hello world**', 'world', 'bold')).toBe('**hello** world')
+  expect(at('**hello world**', 'hello', 'bold')).toBe('hello **world**')
+  expect(at('say **hello big world** now', 'big', 'bold')).toBe('say **hello** big **world** now')
+  expect(at('*hello world*', 'world', 'italic')).toBe('*hello* world')
+  // Bold and italic together: each button takes out only its own mark.
+  expect(at('***word here***', 'here', 'italic')).toBe('***word* here**')
+  expect(at('***word here***', 'word', 'bold')).toBe('*word **here***')
+  // Outside any phrase, or across lines, it still wraps the selection.
+  expect(at('**hello** world', 'world', 'bold')).toBe('**hello** **world**')
+  expect(at('**a\nb c**', 'b', 'bold')).toBe('**a\n**b** c**')
+})

@@ -16,6 +16,20 @@ export function formatDocument(text: string, start: number, end: number, format:
     while (text[left - pairs - 1] === '*' && text[right + pairs] === '*') pairs++
     if (selected && (format === 'bold' ? pairs >= 2 : pairs % 2 === 1))
       return replace(left - mark.length, right + mark.length, selected, 0, selected.length)
+    // Part of a phrase already in this mark: that part leaves it, the rest keeps it (desktop#2096).
+    const span = selected ? markedSpan(text, left, right, format) : null
+    if (span) {
+      const before = text.slice(span.open, left)
+      const after = text.slice(right, span.close)
+      const kept = before.trimEnd()
+      const space = before.slice(kept.length)
+      const rest = after.trimStart()
+      const lead = after.slice(0, after.length - rest.length)
+      // A closing mark goes before the blank and an opening one after it, so both still count.
+      const head = (kept ? mark + kept + mark : '') + space
+      const value = head + selected + lead + (rest ? mark + rest + mark : '')
+      return replace(span.open - mark.length, span.close + mark.length, value, head.length, head.length + selected.length)
+    }
     const words = selected || 'text'
     return replace(left, right, mark + words + mark, mark.length, mark.length + words.length)
   }
@@ -49,3 +63,34 @@ export function formatDocument(text: string, start: number, end: number, format:
   }).join('\n')
   return replace(from, limit, value, marker.length, value.length)
 }
+
+/** The phrase in `format` around a one-line selection that sits inside it, not at its marks: from the end
+ *  of its opening run to the start of its closing one. Star runs read as the editor's buttons write them:
+ *  two stars toggle bold, an odd run toggles italic. */
+function markedSpan(text: string, left: number, right: number, format: 'bold' | 'italic'): { open: number; close: number } | null {
+  if (text.slice(left, right).includes('\n')) return null
+  const toggles = (run: number) => format === 'bold' ? Math.floor(run / 2) % 2 === 1 : run % 2 === 1
+  const lineStart = left === 0 ? 0 : text.lastIndexOf('\n', left - 1) + 1
+  let on = false
+  let open = -1
+  for (let i = lineStart; i < left;) {
+    if (text[i] !== '*') { i++; continue }
+    let run = 0
+    while (text[i + run] === '*') run++
+    if (i + run > left) return null
+    if (toggles(run)) { on = !on; open = i + run }
+    i += run
+  }
+  if (!on) return null
+  const lineEnd = text.indexOf('\n', right) < 0 ? text.length : text.indexOf('\n', right)
+  for (let i = right; i < lineEnd;) {
+    if (text[i] !== '*') { i++; continue }
+    let run = 0
+    while (text[i + run] === '*') run++
+    // Its mark is the run's first stars, the ones that close the phrase
+    if (toggles(run)) return { open, close: i }
+    i += run
+  }
+  return null
+}
+
