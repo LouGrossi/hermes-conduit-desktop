@@ -28,7 +28,14 @@ export function formatDocument(text: string, start: number, end: number, format:
       // A closing mark goes before the blank and an opening one after it, so both still count.
       const head = (kept ? mark + kept + mark : '') + space
       const value = head + selected + lead + (rest ? mark + rest + mark : '')
-      return replace(span.open - mark.length, span.close + mark.length, value, head.length, head.length + selected.length)
+      const from = span.open - mark.length
+      const edit = replace(from, span.close + mark.length, value, head.length, head.length + selected.length)
+      // Each mark the split writes must still count where it lands (not after a comma or a backslash);
+      // where one wouldn't, the selection is wrapped as before
+      const closes = from + mark.length + kept.length
+      const opens = from + head.length + selected.length + lead.length
+      if ((!kept || canClose(edit.text, closes, closes + mark.length)) && (!rest || canOpen(edit.text, opens, opens + mark.length)))
+        return edit
     }
     const words = selected || 'text'
     return replace(left, right, mark + words + mark, mark.length, mark.length + words.length)
@@ -68,7 +75,8 @@ export function formatDocument(text: string, start: number, end: number, format:
  *  of its opening run to the start of its closing one. Star runs read as the editor's buttons write them:
  *  two stars toggle bold, an odd run toggles italic. */
 function markedSpan(text: string, left: number, right: number, format: 'bold' | 'italic'): { open: number; close: number } | null {
-  if (text.slice(left, right).includes('\n')) return null
+  // A selection ending in a backslash would escape the mark put after it
+  if (text.slice(left, right).includes('\n') || text[right - 1] === '\\') return null
   const toggles = (run: number) => format === 'bold' ? Math.floor(run / 2) % 2 === 1 : run % 2 === 1
   const lineStart = left === 0 ? 0 : text.lastIndexOf('\n', left - 1) + 1
   let on = false
@@ -80,7 +88,8 @@ function markedSpan(text: string, left: number, right: number, format: 'bold' | 
     let run = 0
     while (text[i + run] === '*') run++
     if (i + run > left) return null
-    if (toggles(run)) { on = !on; open = i + run }
+    // A run that can't open (or close) emphasis where it stands, like the stars in 2 * 3, is literal
+    if (toggles(run) && (on ? canClose(text, i, i + run) : canOpen(text, i, i + run))) { on = !on; open = i + run }
     i += run
   }
   if (!on) return null
@@ -91,7 +100,7 @@ function markedSpan(text: string, left: number, right: number, format: 'bold' | 
     let run = 0
     while (text[i + run] === '*') run++
     // Its mark is the run's first stars, the ones that close the phrase
-    if (toggles(run)) {
+    if (toggles(run) && canClose(text, i, i + run)) {
       // Only a phrase with no other marks in it: one that holds another (an italic inside the bold) or ends
       // inside the selection is wrapped as before, since splitting it would cross those marks. An escaped
       // star is no mark.
@@ -102,3 +111,19 @@ function markedSpan(text: string, left: number, right: number, format: 'bold' | 
   return null
 }
 
+
+const blank = (c: string | undefined) => c === undefined || /\s/.test(c)
+const punctuation = (c: string | undefined) => c !== undefined && /[\p{P}\p{S}]/u.test(c)
+
+/** CommonMark's flanking rules for the star run at [from, to): whether it can open emphasis. A run after a
+ *  backslash is escaped. */
+function canOpen(text: string, from: number, to: number): boolean {
+  const before = text[from - 1], after = text[to]
+  return before !== '\\' && !blank(after) && (!punctuation(after) || blank(before) || punctuation(before))
+}
+
+/** Whether the star run at [from, to) can close emphasis. */
+function canClose(text: string, from: number, to: number): boolean {
+  const before = text[from - 1], after = text[to]
+  return before !== '\\' && !blank(before) && (!punctuation(before) || blank(after) || punctuation(after))
+}

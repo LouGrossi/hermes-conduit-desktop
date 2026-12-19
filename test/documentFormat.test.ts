@@ -80,5 +80,11 @@ it('takes part of a bold or italic phrase out of it, the rest kept (desktop#2096
   expect(at('**hello *big world* now**', 'world', 'bold')).toBe('**hello *big **world*** now**')
   expect(at('**one two** plain **three four**', 'two** plain **three', 'bold')).toBe('**one **two** plain **three** four**')
   expect(at('\\*hello world\\*', 'world', 'italic')).toBe('\\*hello *world*\\*')
-  expect(at('**ab\\*c**', 'ab', 'bold')).toBe('ab**\\*c**')
+  // A mark the split would write where it can't count (before a comma or an escaped star, after a
+  // backslash), or stars that aren't marks (2 * 3), wrap the selection as before.
+  expect(at('**ab\\*c**', 'ab', 'bold')).toBe('****ab**\\*c**')
+  expect(at('**hello, world**', 'hello', 'bold')).toBe('****hello**, world**')
+  expect(at('**hello\\ world**', 'world', 'bold')).toBe('**hello\\ **world****')
+  expect(at('2 * 3 * 4', '3', 'italic')).toBe('2 * *3* * 4')
+  expect(at('**hello world\\\nnext**', 'hello', 'bold')).toBe('****hello** world\\\nnext**')
 })
