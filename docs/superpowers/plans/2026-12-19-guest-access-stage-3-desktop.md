@@ -103,7 +103,7 @@ These are the phone's Tasks 2 and 3 with the same tests, renamed for vitest:
 ### Task 4: Notifications, strings, map line
 
 **Files:**
-- Modify: `src/renderer/src/state/notifications.ts` (a guest turn event notifies like a chat turn: title = the bot's name, body = the reply's first line or the question), `src/renderer/src/components/guest/GuestApp.tsx` (the Settings row "Notifications" per owner with `"push"`, captioned "Get a notification when {bot names} reply to you or need an answer.", and opening a chat from a notification click), `src/shared/strings.json` (every new string in 14 languages, gender-neutral)
+- Modify: `src/renderer/src/state/notifications.ts` (a guest turn event notifies like a chat turn: title = the bot's name, body = the reply's first line or the question), `src/renderer/src/components/guest/GuestApp.tsx` (the Settings row "Notifications" per owner with `"push"`, captioned "Get a notification for replies and questions from {bot names}.", and opening a chat from a notification click), `src/shared/strings.json` (every new string in 14 languages, gender-neutral)
 - Test: `test/guestNotifications.test.ts`
   - `notifies when a guest reply finishes in a chat that isn't focused`
   - `does not notify for the focused guest chat`
