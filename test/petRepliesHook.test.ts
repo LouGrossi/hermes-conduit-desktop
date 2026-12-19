@@ -182,4 +182,34 @@ describe("a desktop pet's reply", () => {
     expect(http.mock.calls.some(call => String(call[1]).startsWith('/api/sessions/ws-1/'))).toBe(false)
     h.unmount()
   })
+
+  it("says a Bot Chat's reply when it and a workstream stop in the same read", async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const row = (id: string, key: string) => ({ id, session_key: key, status: 'working', source: 'desktop' })
+    for (const order of [[row('rt-chat', 'bot-chat'), row('rt-work', 'ws-1')], [row('rt-work', 'ws-1'), row('rt-chat', 'bot-chat')]]) {
+      let rows = order
+      const rpc = vi.fn(() => Promise.resolve({ sessions: rows }))
+      const http = vi.fn((_method: string, path: string) =>
+        Promise.resolve(
+          path.startsWith('/api/plugins/conduit_push/workstreams')
+            ? { workstream_sessions: ['ws-1'] }
+            : path.startsWith('/api/sessions/bot-chat/')
+              ? { messages: [{ role: 'assistant', content: 'All set.', row_id: 12 }] }
+              : path.startsWith('/api/sessions/ws-1/')
+                ? { messages: [{ role: 'assistant', content: 'Workstream report.', row_id: 50 }] }
+                : { messages: [] }
+        )
+      )
+      const h = renderHook(() => usePetReplies(rpc, http, ['yae'], true, true), undefined)
+      await settle()
+      rows = []
+      await act(async () => {
+        vi.advanceTimersByTime(PET_REPLY_POLL_MS)
+      })
+      for (let i = 0; i < 6; i++) await settle()
+      expect(h.result().replies.get('yae')).toMatchObject({ text: 'All set.', chat: { id: 'bot-chat' } })
+      expect(http.mock.calls.some(call => String(call[1]).startsWith('/api/sessions/ws-1/'))).toBe(false)
+      h.unmount()
+    }
+  })
 })
