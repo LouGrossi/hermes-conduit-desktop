@@ -48,6 +48,20 @@ describe('live dictation keepalive (desktop#2101, as the phone’s VoiceSocketKe
     expect(silent).not.toHaveBeenCalled()
   })
 
+  it('a socket that opens between ticks gets two intervals for its first ping', () => {
+    const ws = socket(0)
+    const silent = vi.fn()
+    keepAlive(ws, silent)
+    vi.advanceTimersByTime(LIVE_KEEPALIVE_MS)
+    ws.readyState = 1
+    vi.advanceTimersByTime(LIVE_KEEPALIVE_MS)
+    expect(ws.ping).toHaveBeenCalledOnce()
+    vi.advanceTimersByTime(LIVE_KEEPALIVE_MS)
+    expect(silent).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(LIVE_KEEPALIVE_MS)
+    expect(silent).toHaveBeenCalledOnce()
+  })
+
   it('a socket still opening owes its open, and stop ends the pings', () => {
     const opening = socket(0)
     const silent = vi.fn()

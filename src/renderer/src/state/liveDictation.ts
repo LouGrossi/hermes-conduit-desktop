@@ -118,8 +118,8 @@ export function liveDictation(options: {
       // Its open, close and error always find room, past other sockets' words (desktop#2101): a dropped open
       // would hold the audio, a dropped close the end, until the timeouts.
       const held = early.get(event.id) ?? []
-      const lifecycle = event.type !== 'message'
-      const words = held.filter(item => item.type === 'message').length
+      const lifecycle = event.type === 'open' || event.type === 'close' || event.type === 'error'
+      const words = held.filter(item => item.type !== 'open' && item.type !== 'close' && item.type !== 'error').length
       const room = held.length ? (lifecycle ? held.length < EARLY_EVENTS + 4 : words < EARLY_EVENTS) : early.size < (lifecycle ? EARLY_SOCKETS * 2 : EARLY_SOCKETS)
       if (room) early.set(event.id, [...held, event])
       return
