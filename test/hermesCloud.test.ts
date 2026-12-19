@@ -333,6 +333,24 @@ describe('Hermes Cloud', () => {
     cloud = new HermesCloud({ fetch: fetchImpl, storage, portal: PORTAL })
     expect(await cloud.status()).toEqual({ signedIn: false })
   })
+
+  it('binds no address from a list that answers after another sign-in (desktop issue 2099)', async () => {
+    const { storage, state } = memoryStorage(signedIn({}, { [AGENT_URL]: { agent: 'agent-1', at: 0 } }))
+    let cloud!: HermesCloud
+    const { fetchImpl, sent } = portal(entry => {
+      if (entry.path === '/api/agents') {
+        // Account A's list is on its way when the user signs out and signs in as account B.
+        cloud.signOut()
+        storage.save(signedIn({ access_token: 'access-B', refresh_token: 'refresh-B' }))
+      }
+      return undefined
+    })
+    cloud = new HermesCloud({ fetch: fetchImpl, storage, portal: PORTAL })
+    await expect(cloud.agentGrant('agent-1', AGENT_URL)).rejects.toBeInstanceOf(CloudError)
+    expect(state()?.tokens?.access_token).toBe('access-B')
+    expect(state()?.bindings).toBeUndefined()
+    expect(sent.some(s => s.body?.grant_type?.includes('token-exchange'))).toBe(false)
+  })
 })
 
 describe('a Hermes Cloud agent as a dashboard', () => {
