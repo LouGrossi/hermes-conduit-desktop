@@ -76,6 +76,30 @@ describe('the look a drawn page is told, after the phone', () => {
     expect(withPrelude('<!--><p>x</p>--><!doctype html><p>y</p>', 'P')).toBe('P<!--><p>x</p>--><!doctype html><p>y</p>')
   })
 
+  it('reads the page as the parser does where it differs from a plain scan (review of phone #4945)', () => {
+    const tail = '<html><head></head><body>x</body></html>'
+    for (const sample of [
+      // a script hiding a document.write from old browsers: its first </script> is still script text
+      '<script><!--\nvar a = "<script></script>";\nvar b = "<head>";\n// --></script>',
+      // a head inside a template's content is the template's
+      '<template><head></head></template>',
+      // a quote inside an unquoted value is text, so the tag ends at its >
+      "<p data-x=a='>y</p>",
+      // a title in SVG is no raw text
+      '<svg><title/></svg>'
+    ]) {
+      expect(withPrelude(`<!doctype html>${sample}${tail}`, 'P')).toBe(`<!doctype html>${sample}<html><head>P</head><body>x</body></html>`)
+    }
+    // the escape ends at -->, so the script's own </script> after it closes it
+    expect(withPrelude('<!doctype html><script><!-- a --></script><head></head>', 'P')).toBe('<!doctype html><script><!-- a --></script><head>P</head>')
+    // after <plaintext> nothing is a tag
+    expect(withPrelude('<!doctype html><plaintext><head></head>', 'P')).toBe('<!doctype html>P<plaintext><head></head>')
+    // comments the parser closes at once, and bogus ones, still let a doctype lead
+    for (const lead of ['<!-->', '<!--->', '<!---->', '<?xml version="1.0"?>\n', '<!x>']) {
+      expect(withPrelude(`${lead}<!doctype html><p>x</p>`, 'P')).toBe(`${lead}<!doctype html>P<p>x</p>`)
+    }
+  })
+
   it('is added when the page is served with a look, and the address without one serves it as it was', async () => {
     servePages()
     const url = pageUrl('<html><head></head><body>page</body></html>')!
