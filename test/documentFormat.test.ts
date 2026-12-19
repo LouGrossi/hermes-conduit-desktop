@@ -73,6 +73,8 @@ it('takes part of a bold or italic phrase out of it, the rest kept (desktop#2096
   // Bold and italic together: each button takes out only its own mark.
   expect(at('***word here***', 'here', 'italic')).toBe('***word* here**')
   expect(at('***word here***', 'word', 'bold')).toBe('*word **here***')
+  // The run's leftover star pairs with the closing one: here stays italic, word stays bold and italic
+  expect(at('***word here***', 'here', 'bold')).toBe('***word** here*')
   // Outside any phrase, or across lines, it still wraps the selection.
   expect(at('**hello** world', 'world', 'bold')).toBe('**hello** **world**')
   expect(at('**a\nb c**', 'b', 'bold')).toBe('**a\n**b** c**')
