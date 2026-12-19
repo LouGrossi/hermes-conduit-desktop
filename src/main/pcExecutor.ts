@@ -84,13 +84,13 @@ export interface Target {
   frames?: Map<number, { box: Box | null; role: string; label: string }>
 }
 
-/** The outline's side of Show me where (pcPoint.ts in the app; none in a test that doesn't need it). */
 /**
  * Asks the user before a click with confirm, its target outlined (null when the capture read no frame for
  * it). Passed with each run, so two chats' actions running at once never ask in each other's name.
  */
 export type ConfirmClick = (box: Box | null, what: string, app: string) => Promise<'yes' | 'no' | 'stopped'>
 
+/** The outline's side of Show me where (pcPoint.ts in the app; none in a test that doesn't need it). */
 export interface Outline {
   show(box: Box, label: string, seconds: number): void
   clear(): void
