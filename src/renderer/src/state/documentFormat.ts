@@ -1,7 +1,8 @@
 export type DocumentFormat = 'heading' | 'bold' | 'italic' | 'link' | 'list' | 'table'
 type Edit = { text: string; start: number; end: number }
 
-/** Format only the explicit selection. Keep everything else in the document byte-for-byte unchanged. */
+/** Format only the explicit selection. Keep everything else in the document byte-for-byte unchanged, except that
+ *  Bold or Italic on part of a phrase in that mark moves the phrase's own marks to the words kept in it (#2096). */
 export function formatDocument(text: string, start: number, end: number, format: DocumentFormat): Edit {
   const left = Math.max(0, Math.min(start, end, text.length))
   const right = Math.max(left, Math.min(Math.max(start, end), text.length))
