@@ -102,7 +102,12 @@ const RAW_TEXT = new Set(['script', 'style', 'textarea', 'title', 'xmp', 'iframe
 const FOREIGN = new Set(['svg', 'math'])
 /** Elements inside SVG or MathML whose content is HTML again (the parser's integration points). */
 const INTEGRATION = { svg: new Set(['foreignobject', 'desc', 'title']), math: new Set(['mi', 'mo', 'mn', 'ms', 'mtext', 'annotation-xml']) }
-/** HTML start tags that end SVG or MathML content where they stand (the parser's breakout tags). */
+/**
+ * HTML tags that end SVG or MathML content where they stand (the parser's breakout tags). A start tag
+ * always does; of end tags the parser breaks out at `</p>` and `</br>`, and the others close an HTML
+ * element holding the SVG, which this scan doesn't keep, so it takes them as that element's close too
+ * (phone issue 4973).
+ */
 const BREAKOUT = new Set(
   'b big blockquote body br center code dd div dl dt em embed h1 h2 h3 h4 h5 h6 head hr i img li listing menu meta nobr ol p pre ruby s small span strong strike sub sup table tt u ul var'.split(' ')
 )
@@ -181,8 +186,8 @@ export function scanTags(html: string): { head: number | null; html: number | nu
     if (tagged === null) break
     const { end, selfClosing } = tagged
     if (name === 'template') template = closing ? Math.max(0, template - 1) : template + 1
-    // a breakout tag ends the SVG or MathML it stands in
-    if (!closing && BREAKOUT.has(name) && inForeign()) pop(nesting.map(entry => entry.space).lastIndexOf('html') + 1)
+    // a breakout tag ends the SVG or MathML it stands in, an end tag too (<p><svg>…</p> leaves it at </p>)
+    if (BREAKOUT.has(name) && inForeign()) pop(nesting.map(entry => entry.space).lastIndexOf('html') + 1)
     // the element's own space decides raw text; its content's goes on the stack
     const space = nesting.length ? nesting[nesting.length - 1].space : 'html'
     const foreign = space !== 'html'

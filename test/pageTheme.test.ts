@@ -94,7 +94,11 @@ describe('the look a drawn page is told, after the phone', () => {
       // a CDATA section in SVG is text up to its ]]>
       '<svg><script><![CDATA[/* > */ var s = "</svg><head>";]]></script></svg>',
       // a <p> ends the SVG, so the script after it is HTML again
-      '<svg><g><p><script>var s = "</svg><head>";</script></p></g></svg>'
+      '<svg><g><p><script>var s = "</svg><head>";</script></p></g></svg>',
+      // an end tag that breaks out leaves the SVG too, so the script after it is raw text (phone issue 4973)
+      '<p><svg width="16"><path d="M0 0"/></p><script>var s = "<head>";</script>',
+      '<svg><g></br><script>var s = "<head>";</script>',
+      '<div><svg><g></div><script>var s = "<head>";</script>'
     ]) {
       expect(withPrelude(`<!doctype html>${sample}${tail}`, 'P')).toBe(`<!doctype html>${sample}<html><head>P</head><body>x</body></html>`)
     }
