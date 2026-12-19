@@ -216,4 +216,26 @@ describe("a desktop pet's reply", () => {
       h.unmount()
     }
   })
+
+  it("sorts a new workstream the list names only after its chat is seen answering", async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const row = (id: string, key: string) => ({ id, session_key: key, status: 'working', source: 'desktop' })
+    let listed: string[] = []
+    const rpc = vi.fn(() => Promise.resolve({ sessions: [row('rt-work', 'ws-1')] }))
+    const http = vi.fn((_method: string, path: string) =>
+      Promise.resolve(path.startsWith('/api/plugins/conduit_push/workstreams') ? { workstream_sessions: listed } : { messages: [] })
+    )
+    const h = renderHook(() => usePetReplies(rpc, http, ['yae'], true, true), undefined)
+    await settle()
+    await settle()
+    // Not listed yet: counted as a chat you talk in for now.
+    expect([...h.result().working]).toEqual(['yae'])
+    listed = ['ws-1']
+    await act(async () => {
+      vi.advanceTimersByTime(PET_REPLY_POLL_MS)
+    })
+    for (let i = 0; i < 4; i++) await settle()
+    expect(h.result().working.size).toBe(0)
+    h.unmount()
+  })
 })

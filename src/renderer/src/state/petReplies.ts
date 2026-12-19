@@ -26,6 +26,8 @@ export const PET_REPLY_MS = 15_000
 export const PET_REPLY_CHARS = 140
 /** A turn whose end was seen only after this long without an answer from its registry is an old one's: it isn't said. */
 export const PET_REPLY_STALE_MS = 2 * 60_000
+/** How long a chat the bot's workstreams list didn't name is asked about again (a new workstream may not be listed yet). */
+export const PET_REPLY_SORT_MS = 30_000
 /** The newest rows read for the reply (a turn's last tool rows come before its words). */
 const REPLY_ROWS = 12
 
@@ -185,11 +187,16 @@ export function usePetReplies(
     const heard = new Map<string, number>()
     // Whether each chat (by its ids) is one of its bot's workstreams, once its bot's list has said.
     const kinds = new Map<string, boolean>()
+    // When each chat was first seen answering: a workstream's chat can be listed answering before its bot's list names
+    // it, so a chat the list didn't name is asked about again until PET_REPLY_SORT_MS has passed.
+    const seen = new Map<string, number>()
+    const settled = (key: string) => kinds.get(key) === true || (kinds.has(key) && Date.now() - (seen.get(key) ?? 0) >= PET_REPLY_SORT_MS)
     const chatKey = (name: string, ids: readonly string[]) => `${petOutKey(name)}\n${ids.join('\n')}`
     const sort = async (now: ReadonlyMap<string, readonly (readonly string[])[]>) => {
       await Promise.all(
         [...now].map(async ([name, chats]) => {
-          if (chats.every(ids => kinds.has(chatKey(name, ids)))) return
+          for (const ids of chats) if (!seen.has(chatKey(name, ids))) seen.set(chatKey(name, ids), Date.now())
+          if (chats.every(ids => settled(chatKey(name, ids)))) return
           const workstreams = await workstreamIds(calls.current.http, name)
           // Unread, a chat counts as one you talk in (its pet holds) and is asked about again next time.
           if (workstreams) for (const ids of chats) kinds.set(chatKey(name, ids), ids.some(id => workstreams.has(id)))
@@ -203,8 +210,8 @@ export function usePetReplies(
       const search = ++searches
       const newer = () => (shown.get(key) ?? 0) > search
       // A workstream's end isn't said: its report comes back through the chat it was started from (Eric, 2026-12-19).
-      const kind = kinds.get(chatKey(name, ids))
-      if (kind ?? (await isWorkstream(calls.current.http, name, ids))) return
+      // Asked afresh at its end: the list names a workstream by then.
+      if (kinds.get(chatKey(name, ids)) === true || (await isWorkstream(calls.current.http, name, ids))) return
       if (!live || !calls.current.saying || newer()) return
       for (const id of ids) {
         const answer = await calls.current.http('GET', replyRowsPath(id, name)).catch(() => null)

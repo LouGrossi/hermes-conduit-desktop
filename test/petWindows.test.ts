@@ -192,7 +192,8 @@ describe('what each popped-out pet hears', () => {
       bots,
       answering: new Map([['nahida', 'Running a command']]),
       waiting: [{ profile: 'nahida' }, { profile: 'nahida' }],
-      shown
+      shown,
+      working: new Set(['nahida'])
     })
     expect(list).toEqual([
       { profile: 'furina', botTitle: 'Furina', host, activity: { running: true, doing: 'Thinking…', needsYou: true, failed: false }, needs: 1 },
@@ -201,7 +202,7 @@ describe('what each popped-out pet hears', () => {
   })
 
   it('leaves out a bot no longer on the dashboard, and an idle bot is idle', () => {
-    const list = petsOutList({ out: ['zhongli', 'default'], host, bots, answering: new Map(), waiting: [{}], shown })
+    const list = petsOutList({ out: ['zhongli', 'default'], host, bots, answering: new Map(), waiting: [{}], shown, working: new Set() })
     expect(list).toEqual([{ profile: 'default', botTitle: 'Hermes', host, activity: { running: false, doing: null, needsYou: true, failed: false }, needs: 1 }])
   })
 })
@@ -263,6 +264,7 @@ describe('what a bot says through its pet', () => {
       answering: new Map(),
       waiting: [],
       shown: { profile: 'default', running: false, doing: null, failed: false, requests: 0 },
+      working: new Set(),
       said
     })
     expect(pet!.said).toEqual({ id: 'a', text: 'On it', until: 10 })
