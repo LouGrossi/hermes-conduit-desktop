@@ -91,16 +91,100 @@ export function pagePrelude(query: URLSearchParams): string {
 /** The prelude placed as the phone places it: inside `<head>`, else `<html>`, else after the doctype, else first, so the page's own styles win. */
 export function withPrelude(html: string, prelude: string): string {
   if (!prelude) return html
-  const at = openingTagEnd(html, 'head') ?? openingTagEnd(html, 'html') ?? doctypeEnd(html) ?? 0
+  const tags = scanTags(html)
+  const at = tags.head ?? tags.html ?? doctypeEnd(html) ?? 0
   return html.slice(0, at) + prelude + html.slice(at)
 }
 
-function openingTagEnd(html: string, tag: string): number | null {
-  const match = new RegExp(`<${tag}(?=[\\s>/])[^>]*>`, 'i').exec(html)
+/** Elements whose content is text up to their own closing tag. */
+const RAW_TEXT = new Set(['script', 'style', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes', 'noscript'])
+const SPACE = /[\t\n\f\r ]/
+
+/**
+ * Where the first `<head>` and `<html>` tags end, as the HTML parser finds them: outside comments, raw
+ * text (a script's or a style's source, a title's or a textarea's text) and quoted attribute values. A
+ * `<head>` written inside one of those is text, and a prelude put there would land in the page's own
+ * script or show as text (phone issue 4902, `Conduit/Views/Components/HTMLTagScan.swift`).
+ */
+export function scanTags(html: string): { head: number | null; html: number | null } {
+  const found: { head: number | null; html: number | null } = { head: null, html: null }
+  const count = html.length
+  let at = 0
+  while (at < count) {
+    at = html.indexOf('<', at)
+    if (at < 0) break
+    if (html.startsWith('<!--', at)) {
+      const end = commentEnd(html, at)
+      if (end === null) break
+      at = end
+      continue
+    }
+    if (html[at + 1] === '!' || html[at + 1] === '?') {
+      const close = html.indexOf('>', at + 2)
+      if (close < 0) break
+      at = close + 1
+      continue
+    }
+    let cursor = at + 1
+    const closing = html[cursor] === '/'
+    if (closing) cursor++
+    if (!/[a-z]/i.test(html[cursor] ?? '')) {
+      at++
+      continue
+    }
+    const nameStart = cursor
+    while (cursor < count && !SPACE.test(html[cursor]) && html[cursor] !== '/' && html[cursor] !== '>') cursor++
+    const name = html.slice(nameStart, cursor).toLowerCase()
+    // The tag runs to the first `>` outside a quoted value; a quote opens a value only right after its `=`.
+    let quote: string | null = null
+    let previous = ''
+    while (cursor < count) {
+      const char = html[cursor]
+      if (quote) {
+        if (char === quote) quote = null
+      } else if (char === '>') {
+        break
+      } else if ((char === '"' || char === "'") && previous === '=') {
+        quote = char
+      }
+      if (!SPACE.test(char)) previous = char
+      cursor++
+    }
+    if (cursor >= count) break
+    const end = cursor + 1
+    if (!closing && name === 'head' && found.head === null) found.head = end
+    if (!closing && name === 'html' && found.html === null) found.html = end
+    if (found.head !== null) break
+    if (!closing && RAW_TEXT.has(name)) {
+      // Text up to its own closing tag (`</script>`, not `</scripts`); one never closed runs to the end.
+      const close = new RegExp(`</${name}(?=[\\t\\n\\f\\r />]|$)`, 'gi')
+      close.lastIndex = end
+      const match = close.exec(html)
+      if (!match) break
+      at = match.index
+      continue
+    }
+    at = end
+  }
+  return found
+}
+
+/** Where a comment opened at `start` ends, as the parser closes it: `<!-->` and `<!--->` at once, else at the first `-->` or `--!>`. */
+function commentEnd(html: string, start: number): number | null {
+  const at = start + 4
+  if (html[at] === '>') return at + 1
+  if (html.startsWith('->', at)) return at + 2
+  const close = /--!?>/g
+  close.lastIndex = at
+  const match = close.exec(html)
   return match ? match.index + match[0].length : null
 }
 
+/**
+ * Only a byte order mark, HTML whitespace and comments may precede the doctype; one after them still
+ * leads, and a prelude put before it would turn a standards-mode page into a quirks-mode one (phone issue 4903).
+ */
 function doctypeEnd(html: string): number | null {
-  const match = /^\s*<!doctype[^>]*>/i.exec(html)
+  const match = /^\uFEFF?(?:[\t\n\f\r ]|<!--(?!-?>)(?:(?!--!?>)[\s\S])*--!?>)*<!doctype[^>]*>/i.exec(html)
   return match ? match[0].length : null
 }
