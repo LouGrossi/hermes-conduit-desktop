@@ -47,7 +47,7 @@ describe('reply speeds', () => {
     const speeds = parseReplySpeeds({
       replies: [
         { row_id: 12, tokens_per_s: 48.6, providers: ['DeepInfra'] },
-        { row_id: 13, tokens_per_s: null, providers: [' Together ', '', 'Together', 4] },
+        { row_id: 13, tokens_per_s: null, providers: [' Together ', '', 'together', 4] },
         { row_id: 14, tokens_per_s: null, providers: [] }, // neither: nothing
         { row_id: null, tokens_per_s: null, providers: ['Groq', 'Fireworks'] }
       ]
