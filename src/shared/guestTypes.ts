@@ -1,17 +1,28 @@
 /** What the renderer and the main process pass about guest access (guestService.ts). Never keys or tokens. */
 import type { GuestTurnSnapshot } from './guestTranscript'
+import type { GuestAvatar, GuestCardsRow, GuestFileRow, GuestUploadRef, GuestVoiceRef } from './guestFiles'
 
-export interface GuestBotRow { id: string; name: string }
+export interface GuestBotRow { id: string; name: string; avatar?: GuestAvatar }
 
 /** An owner this computer is a guest of. `ownerName` null: the invite had none ("Your host"). `joined` false: its join is still finishing. */
-export interface GuestOwner { inbox: string; ownerName: string | null; guestName: string | null; guestId: string | null; bots: GuestBotRow[]; joined: boolean }
+export interface GuestOwner { inbox: string; ownerName: string | null; guestName: string | null; guestId: string | null; bots: GuestBotRow[]; joined: boolean
+  /** What the owner's plugin takes past stage 2 (`files`, `push`): the composer's Attach and mic, and Notifications. */
+  features: string[]
+  /** This computer notifies for this owner's replies (Settings > Notifications). */
+  notify: boolean }
 
 export interface GuestInvitePreview { ownerName: string | null; bots: GuestBotRow[]; expired: boolean; alreadyJoined: boolean }
 
 export type GuestStartedByRow = { kind: 'owner' } | { kind: 'guest'; id: string; name: string }
 export interface GuestChatEntry { id: string; title: string; updatedAt: number; startedBy: GuestStartedByRow; mine: boolean }
 export type GuestAuthorRow = { kind: 'owner' } | { kind: 'guest'; id: string | null; name: string }
-export interface GuestMessageRow { id: number; role: string; text: string; at: number; author: GuestAuthorRow | null; truncated: boolean }
+export interface GuestMessageRow {
+  id: number; role: string; text: string; at: number; author: GuestAuthorRow | null; truncated: boolean
+  /** Stage 3 owners: the message's files and cards. */
+  files?: GuestFileRow[]; cards?: GuestCardsRow | null
+  /** Pictures the owner couldn't offer: one placeholder each. */
+  missingPictures?: number
+}
 export interface GuestPageRows { messages: GuestMessageRow[]; more: boolean }
 
 /** A turn's reply changed. `chat` null until the owner's accept names it. */
@@ -20,7 +31,11 @@ export interface GuestPageRows { messages: GuestMessageRow[]; more: boolean }
  * (`new` until the owner's accept names a new chat), and its reply so far. `gone`: the send was
  * refused, so no window shows it.
  */
-export interface GuestTurnMeta { chat: string; bot: string; text: string; sentAt: number; retryOf: string | null; gone: boolean }
+export interface GuestTurnMeta {
+  chat: string; bot: string; text: string; sentAt: number; retryOf: string | null; gone: boolean
+  /** The uploads the send named, the same on a resend. */
+  files?: GuestUploadRef[]; voice?: GuestVoiceRef | null
+}
 export interface GuestTurnRow extends GuestTurnMeta { snapshot: GuestTurnSnapshot }
 export interface GuestTurnEvent extends GuestTurnRow { owner: string }
 export interface GuestRevokedNotice { owner: string; ownerName: string | null; bots: string[] }

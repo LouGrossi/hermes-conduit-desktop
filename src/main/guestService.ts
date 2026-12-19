@@ -25,7 +25,7 @@ export interface GuestServiceOptions {
 
 const ownerOf = (access: GuestAccess): GuestOwner => ({
   inbox: access.ownerInbox, ownerName: access.ownerName, guestName: access.guestName, guestId: access.guestId, bots: access.bots,
-  joined: isJoined(access),
+  joined: isJoined(access), features: access.features ?? [], notify: access.notify !== false,
 })
 
 /** A thrown refusal as the renderer reads it: its code, never a stack. */
