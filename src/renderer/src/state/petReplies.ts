@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { PetSaid } from '../../../shared/petWindows'
 import { petOutKey } from '../../../shared/petWindows'
 import { lastLineOf } from './bots'
+import { WORK, parseWork, workPath } from './work'
 import { answeringIds, unscopedAnswer } from './liveStatus'
 import { firstCharacters } from './petSaid'
 import { storedRow } from './longChat'
@@ -81,27 +82,46 @@ export function replyLine(answer: unknown, chatId: string, profile: string, now:
   return line
 }
 
+/** The chats a registry answer has answering, each by its ids (runtime and stored). */
+function answeringChats(answer: unknown): string[][] {
+  const rows = (answer as { sessions?: unknown } | null)?.sessions
+  if (!Array.isArray(rows)) return []
+  return rows.flatMap(row => {
+    const ids = answeringIds({ sessions: [row] })
+    return ids.length ? [ids] : []
+  })
+}
+
 /**
- * Who stopped answering since the last read: the bots answering then (by name, with their chats' ids) that aren't
- * now. A registry that didn't answer, or answered with rows that can't tell (#647), says nothing about its bot.
+ * Which chats stopped answering since the last read: each chat a bot was answering in then (by its ids) that isn't
+ * now, whatever its other chats are doing (a Bot Chat's turn ends while its workstreams run on). A registry that
+ * didn't answer, or answered with rows that can't tell (#647), says nothing about its bot's chats.
  */
 export function stoppedAnswering(
-  was: ReadonlyMap<string, readonly string[]>,
+  was: ReadonlyMap<string, readonly (readonly string[])[]>,
   answers: readonly [name: string, answer: unknown][]
-): { now: Map<string, readonly string[]>; stopped: [name: string, ids: readonly string[]][] } {
-  const now = new Map<string, readonly string[]>()
+): { now: Map<string, readonly (readonly string[])[]>; stopped: [name: string, ids: readonly string[]][] } {
+  const now = new Map<string, readonly (readonly string[])[]>()
   const stopped: [string, readonly string[]][] = []
   for (const [name, answer] of answers) {
-    const before = was.get(name)
+    const before = was.get(name) ?? []
     if (answer === null || unscopedAnswer(answer)) {
-      if (before) now.set(name, before)
+      if (before.length) now.set(name, before)
       continue
     }
-    const ids = answeringIds(answer)
-    if (ids.length) now.set(name, ids)
-    else if (before) stopped.push([name, before])
+    const chats = answeringChats(answer)
+    if (chats.length) now.set(name, chats)
+    const still = new Set(chats.flat())
+    for (const chat of before) if (!chat.some(id => still.has(id))) stopped.push([name, chat])
   }
   return { now, stopped }
+}
+
+/** Whether `ids` are one of the bot's workstreams, by its workstreams list (a failed read says no). */
+export async function isWorkstream(http: Http, name: string, ids: readonly string[]): Promise<boolean> {
+  const answer = await http('GET', workPath(WORK, name)).catch(() => null)
+  const workstreams = new Set(parseWork(answer).sessionIds)
+  return ids.some(id => workstreams.has(id))
 }
 
 /**
@@ -153,21 +173,27 @@ export function usePetReplies(
     const bots = namesKey.split('\n')
     let live = true
     let timer: number | undefined
-    let was = new Map<string, readonly string[]>()
-    // When each bot's registry last answered (this computer's clock), and each pet's newest reply search.
+    let was = new Map<string, readonly (readonly string[])[]>()
+    // When each bot's registry last answered (this computer's clock); each reply search's turn, in the order the
+    // turns were seen ending, and the turn of the line each pet says.
     const heard = new Map<string, number>()
-    const searches = new Map<string, number>()
+    let searches = 0
+    const shown = new Map<string, number>()
     const say = async (name: string, ids: readonly string[]) => {
       const key = petOutKey(name)
-      const search = (searches.get(key) ?? 0) + 1
-      searches.set(key, search)
+      const search = ++searches
+      const newer = () => (shown.get(key) ?? 0) > search
+      // A workstream's end isn't said: its report comes back through the chat it was started from (Eric, 2026-12-19).
+      if (await isWorkstream(calls.current.http, name, ids)) return
+      if (!live || !calls.current.saying || newer()) return
       for (const id of ids) {
         const answer = await calls.current.http('GET', replyRowsPath(id, name)).catch(() => null)
-        // Gone, turned off, or a newer turn's end is being read for this pet: that one says it.
-        if (!live || !calls.current.saying || searches.get(key) !== search) return
+        // Gone, turned off, or a turn seen ending later already says its reply for this pet.
+        if (!live || !calls.current.saying || newer()) return
         const line = replyLine(answer, id, name, Date.now())
         // A chat with no rows here (another id of it), or whose turn ended on no words: the next chat may have them.
         if (!line) continue
+        shown.set(key, search)
         setReplies(current => (current.get(key)?.id === line.id ? current : new Map(current).set(key, line)))
         return
       }
