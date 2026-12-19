@@ -179,7 +179,7 @@ describe("a card's saves (CardStateSaver)", () => {
     expect(h.saved).toEqual(['b', 'c'])
   })
 
-  it('saves nothing more when the state goes back to what the host keeps while a save is on its way', async () => {
+  it('sends the first values again after a save on its way overwrote them, so the host ends with what the card shows', async () => {
     const h = host()
     h.hold()
     const saver = new CardStateSaver(h.post, 'a')
