@@ -34,6 +34,7 @@ describe('project pinboard', () => {
   it('sends a note only with text and a link only with a web address', () => {
     expect(draftBody('note', { title: ' Rules ', text: ' keep it ', line: '' })).toEqual({ title: 'Rules', text: 'keep it' })
     expect(draftBody('note', { title: 'x', text: '  ', line: '' })).toBeNull()
+    expect(draftBody('link', { title: 'x', text: `https://example.com/${'a'.repeat(2048)}`, line: '' })).toBeNull()
     expect(draftBody('link', { title: '', text: 'https://example.com/a', line: ' why ' })).toEqual({ title: '', url: 'https://example.com/a', line: 'why' })
     expect(draftBody('link', { title: '', text: 'javascript:alert(1)', line: '' })).toBeNull()
   })

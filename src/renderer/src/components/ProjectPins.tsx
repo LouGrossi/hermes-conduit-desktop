@@ -7,6 +7,7 @@ import {
   MAX_LINE,
   MAX_NOTE,
   MAX_TITLE,
+  MAX_URL,
   PROJECT_PINS_CAPABILITY,
   actionPath,
   base64Of,
@@ -146,7 +147,9 @@ export function ProjectPins({ folder, profile, connected }: { folder: string; pr
         e.preventDefault()
         setDropping(true)
       }}
-      onDragLeave={() => setDropping(false)}
+      onDragLeave={e => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false)
+      }}
       onDrop={e => {
         setDropping(false)
         if (!e.dataTransfer.files.length) return
@@ -176,28 +179,31 @@ export function ProjectPins({ folder, profile, connected }: { folder: string; pr
       {items && !items.length && !error ? (
         <div className="empty project-pins-empty">{t('Pin notes, files and links every new chat in this project starts with.')}</div>
       ) : null}
-      {(items ?? []).map(item => (
-        <button
-          key={item.id}
-          className="row project-pin"
-          title={item.by ? `${item.title} · ${item.by}` : item.title}
-          onClick={() => open(item)}
-          onContextMenu={e => {
-            e.preventDefault()
-            setMenuItem(item)
-            rowMenu.setOpen({ x: e.clientX, y: e.clientY })
-          }}
-        >
-          <span className="row-top">
-            <span className="row-title">
-              <Icon name={ICONS[item.kind]} />
-              {item.title}
+      {(items ?? []).map(item => {
+        const subtitle = pinSubtitle(item)
+        return (
+          <button
+            key={item.id}
+            className="row project-pin"
+            title={item.by ? `${item.title} · ${item.by}` : item.title}
+            onClick={() => open(item)}
+            onContextMenu={e => {
+              e.preventDefault()
+              setMenuItem(item)
+              rowMenu.setOpen({ x: e.clientX, y: e.clientY })
+            }}
+          >
+            <span className="row-top">
+              <span className="row-title">
+                <Icon name={ICONS[item.kind]} />
+                {item.title}
+              </span>
+              {item.kind === 'file' && item.size !== undefined ? <span className="meta row-time">{sizeText(item.size)}</span> : null}
             </span>
-            {item.kind === 'file' && item.size !== undefined ? <span className="meta row-time">{sizeText(item.size)}</span> : null}
-          </span>
-          {pinSubtitle(item) && pinSubtitle(item) !== item.title ? <span className="meta">{pinSubtitle(item)}</span> : null}
-        </button>
-      ))}
+            {subtitle && subtitle !== item.title ? <span className="meta">{subtitle}</span> : null}
+          </button>
+        )
+      })}
       <input
         ref={picker}
         type="file"
@@ -233,6 +239,7 @@ export function ProjectPins({ folder, profile, connected }: { folder: string; pr
       />
       {editing ? (
         <PinEditor
+          key={editing.item?.id ?? editing.kind}
           editing={editing}
           saving={saving}
           onCancel={() => setEditing(null)}
@@ -309,7 +316,7 @@ function PinEditor({
           <>
             <label>
               {t('Address')}
-              <input className="conduit-dialog-field" type="url" value={text} onChange={e => setText(e.target.value)} placeholder="https://" />
+              <input className="conduit-dialog-field" type="url" value={text} maxLength={MAX_URL} onChange={e => setText(e.target.value)} placeholder="https://" />
             </label>
             <label>
               {t('Description')}

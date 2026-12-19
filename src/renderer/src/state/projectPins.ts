@@ -15,6 +15,7 @@ export const MAX_NOTE = 8000
 export const MAX_TITLE = 120
 export const MAX_LINE = 200
 export const MAX_FILE_BYTES = 25 * 1024 * 1024
+export const MAX_URL = 2048
 
 export type PinKind = 'note' | 'file' | 'link'
 
@@ -101,6 +102,6 @@ export function draftBody(kind: 'note' | 'link', draft: { title: string; text: s
     return { title, text: body }
   }
   const url = draft.text.trim()
-  if (!/^https?:\/\/\S+$/i.test(url)) return null
+  if (url.length > MAX_URL || !/^https?:\/\/\S+$/i.test(url)) return null
   return { title, url, line }
 }
