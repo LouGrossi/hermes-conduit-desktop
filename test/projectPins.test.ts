@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { actionPath, base64Of, draftBody, hasPinboard, listPath, parsePins, pinSubtitle } from '../src/renderer/src/state/projectPins'
+import { MAX_URL, actionPath, base64Of, draftBody, hasPinboard, listPath, parsePins, pinSubtitle } from '../src/renderer/src/state/projectPins'
 
 describe('project pinboard', () => {
   it('reads the board, dropping rows it cannot use', () => {
@@ -35,6 +35,9 @@ describe('project pinboard', () => {
     expect(draftBody('note', { title: ' Rules ', text: ' keep it ', line: '' })).toEqual({ title: 'Rules', text: 'keep it' })
     expect(draftBody('note', { title: 'x', text: '  ', line: '' })).toBeNull()
     expect(draftBody('link', { title: 'x', text: `https://example.com/${'a'.repeat(2048)}`, line: '' })).toBeNull()
+    const atCap = `https://example.com/${'a'.repeat(MAX_URL - 'https://example.com/'.length)}`
+    expect(draftBody('link', { title: '', text: atCap, line: '' })).toEqual({ title: '', url: atCap, line: '' })
+    expect(draftBody('link', { title: '', text: `${atCap}a`, line: '' })).toBeNull()
     expect(draftBody('link', { title: '', text: 'https://example.com/a', line: ' why ' })).toEqual({ title: '', url: 'https://example.com/a', line: 'why' })
     expect(draftBody('link', { title: '', text: 'javascript:alert(1)', line: '' })).toBeNull()
   })

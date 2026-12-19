@@ -318,6 +318,11 @@ function PinEditor({
               {t('Address')}
               <input className="conduit-dialog-field" type="url" value={text} maxLength={MAX_URL} onChange={e => setText(e.target.value)} placeholder="https://" />
             </label>
+            {text.trim() && !body ? (
+              <div className="error-text" role="alert">
+                {t('A link needs a valid http:// or https:// web address.')}
+              </div>
+            ) : null}
             <label>
               {t('Description')}
               <input className="conduit-dialog-field" value={line} maxLength={MAX_LINE} onChange={e => setLine(e.target.value)} />
