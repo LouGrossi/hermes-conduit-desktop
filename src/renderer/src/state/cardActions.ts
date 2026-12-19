@@ -27,7 +27,9 @@ export const TAP_DROP_CAPABILITY = 'card-tap-drop'
 /** What the host keeps of a text field's value (the plugin's MAX_VALUE_CHARS). */
 export const MAX_FIELD_TEXT = 2000
 /** The field inputs drawn here; the rest leave the card to its Markdown. */
-export const FIELD_INPUTS = new Set(['text', 'choice', 'toggle', 'date', 'number'])
+export const FIELD_INPUTS = new Set(['text', 'choice', 'toggle', 'date', 'number', 'slider', 'stepper', 'segmented'])
+/** The inputs that hold a number: a slider and a stepper keep theirs in range as they're moved. */
+const NUMERIC = new Set(['number', 'slider', 'stepper'])
 /** How long a sent tap shows Sent, unless Hermes shows the card again first. */
 export const TAP_HOLD_MS = 120_000
 
@@ -89,8 +91,11 @@ export function useCardTapCapabilities(connected: boolean, host: string | undefi
     let loaded: string | null = null
     // This hook's own read tells the listeners too, before its answer comes back here: that one asks nothing again.
     let asking = false
+    // The versions reads reported while this hook's read was out: one its answer doesn't match asks again.
+    const heard = new Set<string | null>()
     const read = (attempt: number) => {
       asking = true
+      heard.clear()
       void askPluginStatus(() => gateway.http('GET', STATUS_PATH)).then(status => {
         asking = false
         if (!live) return
@@ -98,14 +103,15 @@ export function useCardTapCapabilities(connected: boolean, host: string | undefi
         loaded = status.state === 'reported' ? status.loadedVersion : null
         const has = (capability: string) => status.state === 'reported' && status.capabilities.includes(capability)
         setServed({ host, taps: has(TAPS_CAPABILITY), drops: has(TAP_DROP_CAPABILITY) })
+        if ([...heard].some(version => version !== loaded)) read(0)
       })
     }
     read(0)
     // A plugin updated on this host is asked about again once it loads (another dashboard's reads go elsewhere).
     const stop = onPluginStatusRead(status => {
+      if (asking) return void heard.add(status.loadedVersion)
       if (!live || status.loadedVersion === loaded) return
       loaded = status.loadedVersion
-      if (asking) return
       window.clearTimeout(timer)
       read(0)
     })
@@ -120,7 +126,6 @@ export function useCardTapCapabilities(connected: boolean, host: string | undefi
   return served && served.host === host ? { taps: served.taps, drops: served.drops } : { taps: false, drops: false }
 }
 
-
 /** The message the user sends with a tap: what they tapped and on what, the title only while it stays a plain message. */
 export function tapMessage(label: string, title: string | undefined): string {
   if (!title) return label
@@ -130,8 +135,19 @@ export function tapMessage(label: string, title: string | undefined): string {
 
 export type Field = Record<string, unknown>
 
-/** What a field starts with: a toggle off; a date with no day holds none, so a tap never sends a day the user didn't pick. */
-export const startingValue = (field: Field): string => (typeof field.value === 'string' ? field.value : field.input === 'toggle' ? 'off' : '')
+/**
+ * What a field starts with: a toggle off; a slider or a stepper at its min, or 0 (within its max); a date with no day
+ * holds none, so a tap never sends a day the user didn't pick.
+ */
+export function startingValue(field: Field): string {
+  if (typeof field.value === 'string') return field.value
+  if (field.input === 'toggle') return 'off'
+  if (field.input === 'slider' || field.input === 'stepper') {
+    const min = typeof field.min === 'number' ? field.min : 0
+    return String(typeof field.max === 'number' ? Math.min(min, field.max) : min)
+  }
+  return ''
+}
 
 const NUMBER = /^-?[0-9]+(\.[0-9]+)?$/
 
@@ -171,14 +187,14 @@ export function fieldValues(card: Card, values: Record<string, string>): Record<
   for (const field of cardFields(card)) {
     const id = text(field.id)
     const value = values[id] ?? startingValue(field)
-    all[id] = field.input === 'number' ? (numberText(field, value) ?? value) : value
+    all[id] = NUMERIC.has(text(field.input)) ? (numberText(field, value) ?? value) : value
   }
   return all
 }
 
 /** Whether every number field holds a number in range: a tap sends the fields as shown, so it waits for one. */
 export const numbersFit = (card: Card, values: Record<string, string>): boolean =>
-  cardFields(card).every(field => field.input !== 'number' || numberText(field, values[text(field.id)] ?? startingValue(field)) !== null)
+  cardFields(card).every(field => !NUMERIC.has(text(field.input)) || numberText(field, values[text(field.id)] ?? startingValue(field)) !== null)
 
 // --- What's kept while the window is open ------------------------------------------------
 
