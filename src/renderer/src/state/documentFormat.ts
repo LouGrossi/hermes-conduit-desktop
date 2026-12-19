@@ -74,6 +74,8 @@ function markedSpan(text: string, left: number, right: number, format: 'bold' | 
   let on = false
   let open = -1
   for (let i = lineStart; i < left;) {
+    // An escaped star is a literal one
+    if (text[i] === '\\') { i += 2; continue }
     if (text[i] !== '*') { i++; continue }
     let run = 0
     while (text[i + run] === '*') run++
@@ -84,11 +86,16 @@ function markedSpan(text: string, left: number, right: number, format: 'bold' | 
   if (!on) return null
   const lineEnd = text.indexOf('\n', right) < 0 ? text.length : text.indexOf('\n', right)
   for (let i = right; i < lineEnd;) {
+    if (text[i] === '\\') { i += 2; continue }
     if (text[i] !== '*') { i++; continue }
     let run = 0
     while (text[i + run] === '*') run++
     // Its mark is the run's first stars, the ones that close the phrase
-    if (toggles(run)) return { open, close: i }
+    if (toggles(run)) {
+      // Only a phrase with no other marks in it: one that holds another (an italic inside the bold) or ends
+      // inside the selection is wrapped as before, since splitting it would cross those marks.
+      return /\*/.test(text.slice(open, i)) ? null : { open, close: i }
+    }
     i += run
   }
   return null

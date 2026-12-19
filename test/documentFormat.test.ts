@@ -76,4 +76,8 @@ it('takes part of a bold or italic phrase out of it, the rest kept (desktop#2096
   // Outside any phrase, or across lines, it still wraps the selection.
   expect(at('**hello** world', 'world', 'bold')).toBe('**hello** **world**')
   expect(at('**a\nb c**', 'b', 'bold')).toBe('**a\n**b** c**')
+  // A phrase holding other marks, a selection across two phrases and escaped stars aren't split (phone #4957's review).
+  expect(at('**hello *big world* now**', 'world', 'bold')).toBe('**hello *big **world*** now**')
+  expect(at('**one two** plain **three four**', 'two** plain **three', 'bold')).toBe('**one **two** plain **three** four**')
+  expect(at('\\*hello world\\*', 'world', 'italic')).toBe('\\*hello *world*\\*')
 })
