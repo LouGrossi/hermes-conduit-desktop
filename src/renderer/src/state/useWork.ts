@@ -2,9 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { gateway } from '../gateway'
 import { WORK, botDoing, parseWork, readWork, sameWork, workPath, type WorkItem, type WorkSnapshot } from './work'
 import { everyWhileVisible, readOnChanges } from './visibility'
+import { dashboardHost } from './dashboardProfile'
 
 /** This host's bot's work list, its workstream chats asked for only when they changed (readWork). */
-const readGatewayWork = (path: string): Promise<unknown> => readWork(`gateway\u0000${path}`, path, asked => gateway.http('GET', asked))
+const readGatewayWork = (path: string): Promise<unknown> =>
+  readWork(`${dashboardHost()}\u0000${path}`, path, asked => gateway.http('GET', asked))
 
 /**
  * A bot's work, read when its profile opens and again as turns end, and

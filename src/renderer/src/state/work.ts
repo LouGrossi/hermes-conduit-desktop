@@ -260,8 +260,9 @@ export const HELD_SESSIONS_MAX = 64
  * Reads a bot's work list at `path` (`key`: whose it is, a host and the path),
  * asking for its workstream chats only if they changed since the list held,
  * and answers with that list put back. An answer that leaves out a list this
- * app doesn't hold is refused: read as none, its workstreams would show in the
- * Chats list.
+ * app doesn't hold is never read as none (its workstreams would show in the
+ * Chats list): the list is asked for again plainly, and refused if that
+ * answer leaves it out too.
  */
 export async function readWork(key: string, path: string, get: (path: string) => Promise<unknown>): Promise<unknown> {
   const held = heldSessions.get(key)
@@ -286,7 +287,10 @@ export async function readWork(key: string, path: string, get: (path: string) =>
     heldSessions.set(key, held)
     return { ...o, workstream_sessions: held.ids }
   }
+  // Left out a list this app doesn't hold: asked again plainly, once, so the
+  // panel shows no error for it.
   heldSessions.delete(key)
+  if (asked !== path) return readWork(key, path, get)
   throw new Error('The work list left out workstream chats this app doesn’t hold')
 }
 
