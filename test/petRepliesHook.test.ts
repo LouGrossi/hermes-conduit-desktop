@@ -129,7 +129,7 @@ describe("a desktop pet's reply", () => {
       vi.advanceTimersByTime(PET_REPLY_POLL_MS)
     })
     await settle()
-    expect(http).toHaveBeenCalledTimes(1)
+    expect(http.mock.calls.some(call => String(call[1]).startsWith('/api/sessions/rt-a/'))).toBe(true)
     // Then a turn in chat b starts and ends.
     answering = ['b']
     await act(async () => {
@@ -145,6 +145,41 @@ describe("a desktop pet's reply", () => {
     await act(async () => releaseA({ messages: [{ role: 'assistant', content: 'Older words.', row_id: 3 }] }))
     for (let i = 0; i < 4; i++) await settle()
     expect(h.result().replies.get('furina')).toMatchObject({ text: 'Newer words.' })
+    h.unmount()
+  })
+
+  it("says a Bot Chat's reply while the bot's workstream still runs, and not the workstream's own end", async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const row = (id: string, key: string) => ({ id, session_key: key, status: 'working', source: 'desktop' })
+    let rows = [row('rt-chat', 'bot-chat'), row('rt-work', 'ws-1')]
+    const rpc = vi.fn(() => Promise.resolve({ sessions: rows }))
+    const http = vi.fn((_method: string, path: string) =>
+      Promise.resolve(
+        path.startsWith('/api/plugins/conduit_push/workstreams')
+          ? { workstream_sessions: ['ws-1'] }
+          : path.startsWith('/api/sessions/bot-chat/')
+            ? { messages: [{ role: 'assistant', content: 'Two workstreams are on it.', row_id: 9827 }] }
+            : path.startsWith('/api/sessions/ws-1/')
+              ? { messages: [{ role: 'assistant', content: 'Workstream report.', row_id: 50 }] }
+              : { messages: [] }
+      )
+    )
+    const h = renderHook(() => usePetReplies(rpc, http, ['yae'], true, true), undefined)
+    await settle()
+    rows = [row('rt-work', 'ws-1')]
+    await act(async () => {
+      vi.advanceTimersByTime(PET_REPLY_POLL_MS)
+    })
+    for (let i = 0; i < 6; i++) await settle()
+    expect(h.result().replies.get('yae')).toMatchObject({ text: 'Two workstreams are on it.', chat: { id: 'bot-chat' } })
+    expect([...h.result().working]).toEqual(['yae'])
+    rows = []
+    await act(async () => {
+      vi.advanceTimersByTime(PET_REPLY_POLL_MS)
+    })
+    for (let i = 0; i < 6; i++) await settle()
+    expect(h.result().replies.get('yae')).toMatchObject({ text: 'Two workstreams are on it.' })
+    expect(http.mock.calls.some(call => String(call[1]).startsWith('/api/sessions/ws-1/'))).toBe(false)
     h.unmount()
   })
 })
