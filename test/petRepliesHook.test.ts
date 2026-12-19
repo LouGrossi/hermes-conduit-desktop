@@ -82,7 +82,7 @@ describe("a desktop pet's reply", () => {
         ? Promise.reject(new Error('gateway restarting'))
         : Promise.resolve({ sessions: state === 'working' ? [{ id: 'rt-1', session_key: 'stored-1', status: 'working', source: 'tui' }] : [] })
     )
-    const http = vi.fn(() => Promise.resolve({ messages: [{ role: 'assistant', content: 'Old words.', row_id: 4 }] }))
+    const http = vi.fn((_method: string, _path: string) => Promise.resolve({ messages: [{ role: 'assistant', content: 'Old words.', row_id: 4 }] }))
     const h = renderHook(() => usePetReplies(rpc, http, ['Furina'], true, true), undefined)
     await settle()
     state = 'down'
