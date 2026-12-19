@@ -75269,6 +75269,21 @@
     "zh-Hans": "置顶笔记",
     "zh-Hant": "釘選筆記"
   },
+  "A link needs a valid http:// or https:// web address.": {
+    "de": "Ein Link braucht eine gültige Webadresse mit http:// oder https://.",
+    "es": "Un enlace necesita una dirección web válida con http:// o https://.",
+    "fr": "Un lien a besoin d’une adresse web valide en http:// ou https://.",
+    "id": "Tautan memerlukan alamat web http:// atau https:// yang valid.",
+    "it": "Un link richiede un indirizzo web http:// o https:// valido.",
+    "ja": "リンクには有効な http:// または https:// のWebアドレスが必要です。",
+    "ko": "링크에는 올바른 http:// 또는 https:// 웹 주소가 필요해요.",
+    "pl": "Link wymaga prawidłowego adresu internetowego http:// lub https://.",
+    "pt-BR": "Um link precisa de um endereço web http:// ou https:// válido.",
+    "ru": "Для ссылки нужен действительный веб-адрес http:// или https://.",
+    "tr": "Bir bağlantı için geçerli bir http:// veya https:// web adresi gerekir.",
+    "zh-Hans": "链接需要有效的 http:// 或 https:// 网址。",
+    "zh-Hant": "連結需要有效的 http:// 或 https:// 網址。"
+  },
   "Pin a link": {
     "de": "Link anheften",
     "es": "Fijar un enlace",
