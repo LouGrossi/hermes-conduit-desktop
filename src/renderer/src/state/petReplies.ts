@@ -117,17 +117,23 @@ export function stoppedAnswering(
   return { now, stopped }
 }
 
+/** The bot's workstreams' chat ids, by its workstreams list; null when the list couldn't be read. */
+export async function workstreamIds(http: Http, name: string): Promise<ReadonlySet<string> | null> {
+  const answer = await http('GET', workPath(WORK, name)).catch(() => null)
+  return answer === null ? null : new Set(parseWork(answer).sessionIds)
+}
+
 /** Whether `ids` are one of the bot's workstreams, by its workstreams list (a failed read says no). */
 export async function isWorkstream(http: Http, name: string, ids: readonly string[]): Promise<boolean> {
-  const answer = await http('GET', workPath(WORK, name)).catch(() => null)
-  const workstreams = new Set(parseWork(answer).sessionIds)
-  return ids.some(id => workstreams.has(id))
+  const workstreams = await workstreamIds(http, name)
+  return !!workstreams && ids.some(id => workstreams.has(id))
 }
 
 /**
  * Each pet out's bot read every PET_REPLY_POLL_MS while `reading` (`out`, their bots' profiles): `working` holds the
- * ones answering now (by petOutKey), so a pet stands still while its bot works even when the shared registry read
- * has backed off, and `replies` the replies they're saying now, by petOutKey, while `saying`. A chat's ids are the
+ * ones answering now in a chat that isn't one of their workstreams (by petOutKey), so a pet stands still while its
+ * bot works on what you asked even when the shared registry read has backed off, and walks on while only its
+ * workstreams run (Eric, 2026-12-19), and `replies` the replies they're saying now, by petOutKey, while `saying`. A chat's ids are the
  * registry's (runtime and stored): the first one the store answers for is the chat's.
  */
 export function usePetReplies(
@@ -177,6 +183,19 @@ export function usePetReplies(
     // When each bot's registry last answered (this computer's clock); each reply search's turn, in the order the
     // turns were seen ending, and the turn of the line each pet says.
     const heard = new Map<string, number>()
+    // Whether each chat (by its ids) is one of its bot's workstreams, once its bot's list has said.
+    const kinds = new Map<string, boolean>()
+    const chatKey = (name: string, ids: readonly string[]) => `${petOutKey(name)}\n${ids.join('\n')}`
+    const sort = async (now: ReadonlyMap<string, readonly (readonly string[])[]>) => {
+      await Promise.all(
+        [...now].map(async ([name, chats]) => {
+          if (chats.every(ids => kinds.has(chatKey(name, ids)))) return
+          const workstreams = await workstreamIds(calls.current.http, name)
+          // Unread, a chat counts as one you talk in (its pet holds) and is asked about again next time.
+          if (workstreams) for (const ids of chats) kinds.set(chatKey(name, ids), ids.some(id => workstreams.has(id)))
+        })
+      )
+    }
     let searches = 0
     const shown = new Map<string, number>()
     const say = async (name: string, ids: readonly string[]) => {
@@ -184,7 +203,8 @@ export function usePetReplies(
       const search = ++searches
       const newer = () => (shown.get(key) ?? 0) > search
       // A workstream's end isn't said: its report comes back through the chat it was started from (Eric, 2026-12-19).
-      if (await isWorkstream(calls.current.http, name, ids)) return
+      const kind = kinds.get(chatKey(name, ids))
+      if (kind ?? (await isWorkstream(calls.current.http, name, ids))) return
       if (!live || !calls.current.saying || newer()) return
       for (const id of ids) {
         const answer = await calls.current.http('GET', replyRowsPath(id, name)).catch(() => null)
@@ -212,7 +232,12 @@ export function usePetReplies(
       // A turn that ended while its registry wasn't answering ended at some time in that gap: too old to say past the limit.
       const recent = stopped.filter(([name]) => at - (heard.get(name) ?? at) <= PET_REPLY_STALE_MS)
       for (const [name, answer] of answers) if (answer !== null && !unscopedAnswer(answer)) heard.set(name, at)
-      const busy = [...now.keys()].map(petOutKey).sort()
+      await sort(now)
+      if (!live) return
+      const busy = [...now]
+        .filter(([name, chats]) => chats.some(ids => kinds.get(chatKey(name, ids)) !== true))
+        .map(([name]) => petOutKey(name))
+        .sort()
       setWorking(current => (current.size === busy.length && busy.every(key => current.has(key)) ? current : new Set(busy)))
       if (calls.current.saying) for (const [name, ids] of recent) void say(name, ids)
       timer = window.setTimeout(() => void read(), PET_REPLY_POLL_MS)
