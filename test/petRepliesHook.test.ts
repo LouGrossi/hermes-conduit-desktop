@@ -100,7 +100,7 @@ describe("a desktop pet's reply", () => {
     })
     for (let i = 0; i < 4; i++) await settle()
     expect(h.result().working.size).toBe(0)
-    expect(http).not.toHaveBeenCalled()
+    expect(http.mock.calls.some(call => String(call[1]).startsWith('/api/sessions/'))).toBe(false)
     expect(h.result().replies.size).toBe(0)
     h.unmount()
   })
@@ -166,13 +166,17 @@ describe("a desktop pet's reply", () => {
     )
     const h = renderHook(() => usePetReplies(rpc, http, ['yae'], true, true), undefined)
     await settle()
+    await settle()
+    // Its Bot Chat works: the pet holds.
+    expect([...h.result().working]).toEqual(['yae'])
     rows = [row('rt-work', 'ws-1')]
     await act(async () => {
       vi.advanceTimersByTime(PET_REPLY_POLL_MS)
     })
     for (let i = 0; i < 6; i++) await settle()
     expect(h.result().replies.get('yae')).toMatchObject({ text: 'Two workstreams are on it.', chat: { id: 'bot-chat' } })
-    expect([...h.result().working]).toEqual(['yae'])
+    // Only its workstream runs now: the pet walks on.
+    expect(h.result().working.size).toBe(0)
     rows = []
     await act(async () => {
       vi.advanceTimersByTime(PET_REPLY_POLL_MS)
