@@ -295,6 +295,21 @@ describe('what a bot says through its pet', () => {
     })
     expect(pet!.activity).toMatchObject({ running: false, doing: null })
   })
+
+  it('walks a popped-out pet on while its workstream open on screen runs, and holds for its own chat on screen', () => {
+    const list = (workstream: boolean) =>
+      petsOutList({
+        out: ['furina'],
+        host,
+        bots: [{ name: 'Furina', title: 'Furina' }],
+        answering: new Map([['Furina', 'Reading files']]),
+        waiting: [],
+        shown: { profile: 'Furina', running: true, doing: 'Reading files', failed: false, requests: 0, workstream },
+        working: new Set()
+      })[0]!.activity
+    expect(list(true)).toMatchObject({ running: false, doing: null })
+    expect(list(false)).toMatchObject({ running: true, doing: 'Reading files' })
+  })
 })
 
 describe('a popped-out pet strolling along the screen’s bottom', () => {

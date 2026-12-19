@@ -238,4 +238,25 @@ describe("a desktop pet's reply", () => {
     expect(h.result().working.size).toBe(0)
     h.unmount()
   })
+
+  it('holds a pet still while its bot\'s work list can\'t be read, and sorts the chat once it can', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    let fails = true
+    const rpc = vi.fn(() => Promise.resolve({ sessions: [{ id: 'rt-work', session_key: 'ws-1', status: 'working', source: 'desktop' }] }))
+    const http = vi.fn((_method: string, path: string) => {
+      if (!path.startsWith('/api/plugins/conduit_push/workstreams')) return Promise.resolve({ messages: [] })
+      return fails ? Promise.reject(new Error('offline')) : Promise.resolve({ workstream_sessions: ['ws-1'] })
+    })
+    const h = renderHook(() => usePetReplies(rpc, http, ['yae'], true, true), undefined)
+    await settle()
+    await settle()
+    expect([...h.result().working]).toEqual(['yae'])
+    fails = false
+    await act(async () => {
+      vi.advanceTimersByTime(PET_REPLY_POLL_MS)
+    })
+    for (let i = 0; i < 4; i++) await settle()
+    expect(h.result().working.size).toBe(0)
+    h.unmount()
+  })
 })
