@@ -87,14 +87,14 @@ export interface WorkSnapshot {
 
 /** An open question the bot asked, as the plugin's question_card draws it (notifier 0.189.0). */
 export interface WorkQuestion {
-  /** Its id (P7): the answer goes to /workstreams/<id>/approve, decline or answer. */
+  /** Its id (P7): the answer goes to /workstreams/<id>/approve, decline, answer, words or dismiss. */
   id: string
   refs: string[]
   /** The titles of the workstreams it's about, joined. */
   title: string
   text: string
   at: number
-  /** Approve and Decline, or one button per choice; none when it's answered in its chat in words. */
+  /** Approve and Decline, or one button per choice; words when its card takes the user's own answer (plugin 0.305.0+). */
   actions: ('approve' | 'decline' | 'answer' | 'words' | 'dismiss')[]
   choices: string[]
   recommended: string
@@ -214,7 +214,11 @@ export function parseQuestions(list: unknown): WorkQuestion[] {
   return out
 }
 
-/** Answered in its chat in words: a kept clarify question with no choices offers its card no buttons. */
+/**
+ * A kept clarify question with no choices: it offers its card no buttons, so
+ * its answer is words, on the card when the plugin lists "words" (0.305.0+),
+ * otherwise in its chat.
+ */
 export const answersInWords = (question: WorkQuestion) =>
   question.actions.includes('answer') && question.choices.length === 0
 
