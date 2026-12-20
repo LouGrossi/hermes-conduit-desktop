@@ -6,7 +6,7 @@
  */
 import { sizeText } from './kanban'
 import { t } from '../../../shared/i18n'
-import type { LostTool, GuestPrompt, GuestTurnSnapshot } from '../../../shared/guestTranscript'
+import type { LostTool, GuestPrompt, GuestTurnSnapshot, GuestTurnState } from '../../../shared/guestTranscript'
 import type { GuestBotRow, GuestChatEntry, GuestMessageRow, GuestOwner, GuestRevokedNotice, GuestTurnRow } from '../../../shared/guestTypes'
 
 /** "Furina is taking a moment…" once a reply has said nothing for this long. */
@@ -42,6 +42,9 @@ export function joinErrorMessage(code: string, owner: string | null): string {
     case 'unknown': return t("This invite isn't valid anymore. Ask {owner} for a new one.", { owner: name })
     case 'already_joined': return t("This computer already joined. Open Settings to see who's sharing with you.")
     case 'no_safe_storage': return t("This computer can't keep your guest sign-in safe, so guest access isn't available here.")
+    case 'store_unreadable': return t("This computer can't read your saved guest sign-in. Join again with a new invite from {owner}.", { owner: name })
+    case 'storage_unavailable': return t("Couldn't save your guest sign-in on this computer. Try again.")
+    case 'joining': return t('This join is already on its way. Wait a moment.')
     default: return t("Couldn't reach {owner}'s Hermes. Check your connection and try again.", { owner: name })
   }
 }
@@ -58,6 +61,8 @@ export function refusal(code: string, bot: string): string | null {
     case 'upload_budget': return t("You've sent a lot of files today. Try again tomorrow.")
     case 'bad_upload': return t("A file didn't arrive whole. Try sending it again.")
     case 'upload_incomplete': return t('A file is still on its way. Try again in a moment.')
+    case 'upload_missing': return t('This file is no longer on this computer. Add the file again.')
+    case 'cancelled': return t('Sending was cancelled.')
     default: return null
   }
 }
@@ -92,8 +97,8 @@ export type GuestReplyView =
   | { kind: 'arriving'; text: string }
   | { kind: 'checking'; text: string }
   | { kind: 'done'; text: string }
-  /** It stopped short: "This reply didn't finish." and its tool lines, with Retry. */
-  | { kind: 'didnt-finish'; text: string; tools: string[] }
+  /** It stopped short: "This reply didn't finish." (or `notice`), its tool lines, with Retry. */
+  | { kind: 'didnt-finish'; text: string; tools: string[]; notice?: string }
   /** The owner refused it before it ran. */
   | { kind: 'refused'; words: string }
 
@@ -104,6 +109,8 @@ export function replyView(snapshot: GuestTurnSnapshot | undefined, sentAt: numbe
     case 'done': return { kind: 'done', text }
     case 'failed': {
       if (state.code === 'already_retried') return { kind: 'refused', words: t('This reply was already retried.') }
+      // A message that never reached the bot keeps its own words and Retry, as those words say.
+      if (state.code === 'not_sent') return { kind: 'didnt-finish', text, tools: [], notice: refusal('not_sent', bot) ?? undefined }
       const words = refusal(state.code, bot)
       if (words && !(state.tools ?? []).length && !text) return { kind: 'refused', words }
       return { kind: 'didnt-finish', text, tools: toolLines(state.tools ?? [], bot) }
@@ -114,6 +121,9 @@ export function replyView(snapshot: GuestTurnSnapshot | undefined, sentAt: numbe
   if (!text && !snapshot.tools.length && now - sentAt >= MOMENT_AFTER_MS) return { kind: 'moment' }
   return { kind: 'arriving', text }
 }
+
+/** A reply the owner refused as not this guest's (any more): its chat closes, as an immediate refusal does. */
+export const refusedTurn = (state: GuestTurnState) => state.kind === 'failed' && (state.code === 'not_yours' || state.code === 'revoked')
 
 /** The tool lines Retry asks about first ("Try again anyway?"), none when nothing ran. */
 export function retryToolLines(snapshot: GuestTurnSnapshot | undefined, bot: string): string[] {
@@ -161,9 +171,10 @@ export const leaveNote = (owner: string | null) =>
 export type ChatTurnRow = GuestTurnRow & { wordsOnPage: boolean }
 
 export function chatTurns(turns: Map<string, GuestTurnRow>, chat: string | null, bot: string, pageUserTexts: string[],
-  pageNewestAt = 0): ChatTurnRow[] {
+  pageNewestAt = 0, newTurn: string | null = null): ChatTurnRow[] {
   const rows = [...turns.values()]
-    .filter((row) => !row.gone && (chat && chat !== 'new' ? row.chat === chat : row.chat === 'new' && row.bot === bot))
+    .filter((row) => !row.gone && (chat && chat !== 'new' ? row.chat === chat
+      : (row.chat === 'new' && row.bot === bot && !refusedTurn(row.snapshot.state)) || (newTurn !== null && row.snapshot.turn === newTurn)))
     .sort((a, b) => a.sentAt - b.sentAt)
   const onPage = new Map<string, number>()
   for (const text of pageUserTexts) onPage.set(text, (onPage.get(text) ?? 0) + 1)
