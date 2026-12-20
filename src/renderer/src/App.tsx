@@ -288,7 +288,7 @@ import { useChatCall } from './components/ChatCall'
 import { CallChatBridge, type CallChatData, type CallChatTarget } from './components/CallChatBridge'
 import { screenKey } from '@shared/screenWindows'
 import { useWork, useWorkSessions, type BotWork } from './state/useWork'
-import { shownTitle, type WorkItem } from './state/work'
+import { shownTitle, type WorkItem, type WorkSnapshot } from './state/work'
 import { landsWithBots, openWorkLink } from './state/workLinks'
 import { HermesCallSettings } from './components/HermesCallSettings'
 import { DictationWordsSettings } from './components/DictationWordsSettings'
@@ -1372,6 +1372,35 @@ function Shell({
   )
   // Each reply's end reads the open folders again: the agent may have changed files.
   const [turnsDone, setTurnsDone] = useState(0)
+  // Pulse's own chat stays behind its screen, as on the phone.
+  // Workstreams' chats stay with their bots, as on the phone.
+  const botNames = useMemo(() => (roster.bots ?? []).map(bot => bot.name), [roster.bots])
+  const { sessions: workSessions, byBot: workByBot } = useWorkSessions(botNames, connected)
+  // The cross-bot work read, fresh for handlers registered once (the window's open-chat route; the empty-deps
+  // effect below would otherwise close over the first render's empty set): a workstream opened from a chat
+  // window's card lands with its bot, as the in-window ones do.
+  const workSessionsRef = useRef(workSessions)
+  workSessionsRef.current = workSessions
+  // The open chat's bot's work: its Bot Chat shows a line under its title, and a workstream's chat goes back to it.
+  const [workOpen, setWorkOpen] = useState(false)
+  // A workstream opened from its Bot Chat's Work panel shows live in the panel's place, the Bot Chat
+  // staying open beside it (issue 3771, the phone's mockup A); Back goes back to the list.
+  const openBotChat = selected.id ? roster.bots?.find(bot => bot.botChatId === selected.id) : undefined
+  // The bots sidebar shows while the chat on screen is a bot's: its Bot Chat (or a new one) or one of its workstreams.
+  // The workstream check rests on the cross-bot work read (useWorkSessions), which can lag a just-started
+  // workstream or a slow read at launch, and a card click there used to eject to the sessions list. The bot's
+  // own work read below (the one the reply's cards draw from) settles it, so the click keeps the bots beside
+  // the chat, as the panel click does.
+  const botsSideHolds =
+    botsSide && !!roster.bots?.length && (dockedChat ? dockedChat.botChat === true : selected.botChat === true || !!openBotChat || workSessions.has(selected.id ?? ''))
+  // The workstream open in a Bot Chat's Work panel is that Bot Chat's, kept per dashboard and chat (useKeptBeside).
+  const [workBeside, keepWorkBeside] = useKeptBeside<BesideChat>(status.url, selected.id)
+  // A chat beside the open one: only where both fit, else the pane hides until the window widens.
+  const [beside, setBeside] = useState<BesideChat | null>(null)
+  // Read live while a Bot Chat's work, the Work panel or a side-panel chat (a workstream's own chat, or one kept
+  // beside) may show the plan line, so its checklist follows as the Work panel's does.
+  const workLive = section === 'chats' && (workOpen || botsSideHolds || !!openBotChat || workSessions.has(selected.id ?? '') || !!workBeside || !!beside)
+  const work = useWork(selected.profile, connected, workLive)
   // The chat's call (components/ChatCall.tsx), drawn over the chat below. A call belongs to the chat it
   // started in: another chat opening doesn't end it, and CallChatBridge below keeps that chat's session,
   // transcript and send alive while another chat is on screen.
@@ -1395,6 +1424,7 @@ function Shell({
     liveId: chat.liveId,
     storedId: chat.storedId ?? selected.id,
     running,
+    loading,
     send: mainCallSend,
     stop: () => void stop(),
     noteCorrection
@@ -1406,6 +1436,7 @@ function Shell({
     liveId: null,
     storedId: callTarget?.id ?? null,
     running: false,
+    loading: true,
     send: async () => false,
     stop: () => undefined,
     noteCorrection: () => undefined
@@ -1431,8 +1462,19 @@ function Shell({
   // Which view holds the call's chat: a handoff between them isn't a turn ending.
   const callSource = callTarget ? (callTargetSelected ? 'main' : bridgeCall ? 'bridge' : 'empty') : 'none'
   const callSourceRef = useRef(callSource)
+  const callProfile = callTarget?.profile ?? selected.profile
+  const callBotChat = callTarget
+    ? callTarget.botChat === true || (!!callTarget.id && !!roster.bots?.some(bot => bot.botChatId === callTarget.id))
+    : selected.botChat === true || !!openBotChat
+  // Keep the call's own bot's work snapshot when another profile's chat opens during the call.
+  const callWorkSame = !callTarget || (callProfile ?? 'default') === (selected.profile ?? 'default')
+  const callOwnWork = useWork(callProfile, connected, !callWorkSame, !callWorkSame)
+  const callWorkRemembered = useRef<WorkSnapshot | null>(null)
+  if (callTarget && callWorkSame && work.snapshot) callWorkRemembered.current = work.snapshot
+  if (callTarget && !callWorkSame && callOwnWork.snapshot) callWorkRemembered.current = callOwnWork.snapshot
+  const callWorkSnapshot = callWorkSame ? work.snapshot : callOwnWork.snapshot ?? callWorkRemembered.current
   const chatCall = useChatCall({
-    profile: callTarget?.profile ?? selected.profile,
+    profile: callProfile,
     chatId: callTarget ? callData.storedId ?? callTarget.id : selected.id,
     liveId: callTarget ? callData.liveId : chat.liveId,
     connected,
@@ -1446,7 +1488,10 @@ function Shell({
     host: callTarget?.host ?? status.url ?? '',
     sessionAuthority: status.sessionAuthority === true,
     pets: !callTarget?.host || callTarget.host === status.url,
-    title: callTarget ? callTarget.title : cleanTitle(chat.title || selected.title || '')
+    title: callTarget ? callTarget.title : cleanTitle(chat.title || selected.title || ''),
+    botChat: callBotChat,
+    workSnapshot: callWorkSnapshot,
+    chatLoading: callData.loading
   })
   const calling = chatCall.calling
   const endCall = chatCall.end
@@ -1713,15 +1758,6 @@ function Shell({
     wasRunning.current = running
   }, [running])
   const pulseChat = pulse.feed?.homeChatId || null
-  // Pulse's own chat stays behind its screen, as on the phone.
-  // Workstreams' chats stay with their bots, as on the phone.
-  const botNames = useMemo(() => (roster.bots ?? []).map(bot => bot.name), [roster.bots])
-  const { sessions: workSessions, byBot: workByBot } = useWorkSessions(botNames, connected)
-  // The cross-bot work read, fresh for handlers registered once (the window's open-chat route; the empty-deps
-  // effect below would otherwise close over the first render's empty set): a workstream opened from a chat
-  // window's card lands with its bot, as the in-window ones do.
-  const workSessionsRef = useRef(workSessions)
-  workSessionsRef.current = workSessions
   // Voice's rows: calls, Classic's chats and voice jobs under Voice, the plugin's archived ones listed again.
   const voiceProfiles = useMemo(() => [...new Set((list.rows ?? []).map(r => r.profile ?? ''))].sort(), [list.rows])
   const voice = useVoiceList(connected, voiceProfiles, `${list.rows?.length ?? 0}\t${list.archived.length}\t${list.rows?.[0]?.activeAt ?? 0}`)
@@ -1741,26 +1777,6 @@ function Shell({
   const listedRows = useMemo(() => voicedRows && withLatestPreviews(voicedRows, latestPreviews), [voicedRows, latestPreviews])
   const shownRoster = useMemo(() => orderedRoster && botsWithLatestPreviews(orderedRoster, latestPreviews), [orderedRoster, latestPreviews])
   const archiveVisibleIds = useMemo(() => new Set((listedRows ?? []).map(row => row.id)), [listedRows])
-  // The open chat's bot's work: its Bot Chat shows a line under its title, and a workstream's chat goes back to it.
-  const [workOpen, setWorkOpen] = useState(false)
-  // A workstream opened from its Bot Chat's Work panel shows live in the panel's place, the Bot Chat
-  // staying open beside it (issue 3771, the phone's mockup A); Back goes back to the list.
-  const openBotChat = selected.id ? roster.bots?.find(bot => bot.botChatId === selected.id) : undefined
-  // The bots sidebar shows while the chat on screen is a bot's: its Bot Chat (or a new one) or one of its workstreams.
-  // The workstream check rests on the cross-bot work read (useWorkSessions), which can lag a just-started
-  // workstream or a slow read at launch, and a card click there used to eject to the sessions list. The bot's
-  // own work read below (the one the reply's cards draw from) settles it, so the click keeps the bots beside
-  // the chat, as the panel click does.
-  const botsSideHolds =
-    botsSide && !!roster.bots?.length && (dockedChat ? dockedChat.botChat === true : selected.botChat === true || !!openBotChat || workSessions.has(selected.id ?? ''))
-  // The workstream open in a Bot Chat's Work panel is that Bot Chat's, kept per dashboard and chat (useKeptBeside).
-  const [workBeside, keepWorkBeside] = useKeptBeside<BesideChat>(status.url, selected.id)
-  // A chat beside the open one: only where both fit, else the pane hides until the window widens.
-  const [beside, setBeside] = useState<BesideChat | null>(null)
-  // Read live while a Bot Chat's work, the Work panel or a side-panel chat (a workstream's own chat, or one kept
-  // beside) may show the plan line, so its checklist follows as the Work panel's does.
-  const workLive = section === 'chats' && (workOpen || botsSideHolds || !!openBotChat || workSessions.has(selected.id ?? '') || !!workBeside || !!beside)
-  const work = useWork(selected.profile, connected, workLive)
   // A resolved workstream is on the bot's Resolved page, so its chat keeps its title line, as the phone's does.
   const openWorkItem = selected.id ? work.snapshot?.items.find(item => item.kind === 'workstream' && item.sessionId === selected.id) : undefined
   const workItem: WorkItem | undefined =
