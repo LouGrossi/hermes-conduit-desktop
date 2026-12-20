@@ -1,6 +1,8 @@
 import { micStep, startCallTrace, type CallTrace } from '../state/callTrace'
 import { CallLines } from './CallLines'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { localControl } from '../state/gptLiveRecall'
+import { CallMemory } from '../state/gptLiveMemory'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { CallBacks, callMeMarker, chatWork, jobWork, withSession, type CallWork } from '../state/callbacks'
 import { language, t } from '@shared/i18n'
 import { GatewayError, gateway } from '../gateway'
@@ -41,11 +43,8 @@ import {
   voiceNote,
   isEndCall,
   isReadBack,
-  MEMORY_PATH,
   PERSONALITY_PATH,
-  memoryText,
   personaText,
-  sendsMemory,
   sendsPersona,
   readBack,
   requestWords,
@@ -82,6 +81,7 @@ import { CallGap, gapNote, playDropCue } from '../state/callGap'
 import { applyCorrections } from '../state/dictationVocabulary'
 
 interface Props {
+  host?: string
   profile?: string
   /** The chat's saved session, which keeps the call's transcript when it ends. */
   chatId?: string | null
@@ -169,6 +169,7 @@ class SessionRefused extends Error {}
 const refusedCode = (code?: number) => code !== undefined && code >= 400 && code < 500 && code !== 408 && code !== 429
 
 export function GptLiveCall({
+  host = dashboardHost(),
   profile,
   chatId,
   items,
@@ -345,6 +346,9 @@ export function GptLiveCall({
   const startedOnce = useRef(false)
   const rejoining = useRef(false)
   const sessionUp = useRef(false)
+  const memory = useRef<CallMemory | null>(null)
+  // The peer belongs to its original scope. Never rebind its audio to another bot.
+  useLayoutEffect(() => () => memory.current?.stop(), [host, profile])
   const delegations = useRef(new Set<string>())
   // What the user says while the call is down, given to the model once it's back.
   const gap = useRef(new CallGap(profile))
@@ -396,6 +400,7 @@ export function GptLiveCall({
   }, [])
 
   const teardown = () => {
+    memory.current?.stop()
     gap.current.cancel()
     clearEarly()
     held.current = []
@@ -499,6 +504,7 @@ export function GptLiveCall({
       if (ended.current || ending.current) return
       setNote(t('This call reached its time limit on the API key.'))
       append(TIME_LIMIT_GOODBYE, 'speakable', null)
+      memory.current?.stop()
       ending.current = true
       setPhase('ending')
       mic.current?.getAudioTracks().forEach(track => (track.enabled = false))
@@ -546,6 +552,7 @@ export function GptLiveCall({
     const last = record.current.at(-1)
     delegatedRecord.current = last?.role === 'user' ? last : null
     if (isEndCall(text) || (!text.trim() && GOODBYE.test(said))) {
+      memory.current?.stop()
       ending.current = true
       setPhase('ending')
       mic.current?.getAudioTracks().forEach(track => (track.enabled = false))
@@ -736,6 +743,7 @@ export function GptLiveCall({
     // With a request held, these words may be the answer: then they're spent on it.
     const answered = askFirst.current.userFinished(text)
     if (answered) {
+      if (!at) memory.current?.recall.skip()
       words.current = { done: '', open: '' }
       carryOut(answered)
     }
@@ -778,13 +786,17 @@ export function GptLiveCall({
         })
         return
       case 'speechStarted':
+        memory.current?.recall.speechStarted()
         answers.current.input(false)
         delegatedTurn.current.speechStarted()
         return
       case 'input':
         heard.current = true
         // The delegated turn's late words went with it: shown and saved, never the next request's.
-        if (!delegatedTurn.current.input(dialect.current)) words.current.open += event.text
+        if (!delegatedTurn.current.input(dialect.current)) {
+          words.current.open += event.text
+          memory.current?.recall.input(event.text, dialect.current === 'ga')
+        }
         addLine('user', event.text)
         return
       case 'output':
@@ -857,6 +869,14 @@ export function GptLiveCall({
       trace.current?.step('Delegation ignored: replay')
       return
     }
+    // Only provider finals, never GA's synthetic display breaks. The separate
+    // user clock also keeps the recall transcript out of dispatch and archival.
+    const observer = memory.current?.recall
+    if (event.type === 'turnDone' && event.role === 'user') observer?.finish(event.transcript, !!askFirst.current.draft || !!live.current.requests.length)
+    if (event.type === 'delegation') {
+      if (askFirst.current.draft || live.current.requests.length || localControl(event.text) || markedPhoneRead(event.text, phoneRef.current.tools)) observer?.skip()
+      else if (dialect.current === 'ga') observer?.delegated()
+    }
     // GA closes the assistant turn before emitting the interrupting input.
     if (event.type === 'input') answers.current.input(false)
     if (dialect.current !== 'ga') return handle(event)
@@ -888,16 +908,22 @@ export function GptLiveCall({
     rejoining.current = false
     let gone = false
     const over = () => gone || ended.current
+    const sharing = new CallMemory(host, profile,
+      text => append(text, 'commentary', null),
+      () => !over() && !ending.current && sessionUp.current && !rejoining.current && !askFirst.current.draft && !live.current.requests.length && channel.current?.readyState === 'open'
+    )
+    memory.current = sharing
     let startTimer = 0
     let dropTimer = 0
     let retryTimer = 0
     // The reconnect attempt under way.
     let attempting = 0
     // Read once per call: a reconnect's session gets the same briefing.
-    let setup: { seeded: { role: 'user' | 'assistant'; text: string }[]; briefed: (rules: boolean) => string; briefedText: string; phone: PhoneReads } | null = null
+    let setup: { seeded: { role: 'user' | 'assistant'; text: string }[]; briefed: (rules: boolean) => string; phone: PhoneReads } | null = null
 
     // Closes the session's peer and channel, keeping the microphone for the next one.
     const closePeer = () => {
+      sharing.disconnect()
       window.clearTimeout(startTimer)
       // The greeting is once per call: its fallback ended with the first session.
       window.clearTimeout(openingTimer.current)
@@ -1041,11 +1067,11 @@ export function GptLiveCall({
         // The persona and memory only when switched on; a host without them starts the call without.
         // Where the user is and their phone's state, when their phone lets GPT-Live read it, and the phone's read
         // tools, which GPT-Live reaches with a marked delegation answered here.
-        const [persona, memory, phoneOnly, browser] = await Promise.all([
+        const [persona, phoneOnly, browser] = await Promise.all([
           sendsPersona() ? gateway.http('GET', withProfile(PERSONALITY_PATH, profile)).then(personaText, () => '') : '',
-          sendsMemory() ? gateway.http('GET', withProfile(MEMORY_PATH, profile)).then(memoryText, () => '') : '',
           loadPhoneReads(profile, 'gpt-live'),
-          loadCallBrowser()
+          loadCallBrowser(),
+          sharing.configure(true)
         ])
         const asked = (await askedQuestionsForCall(profile)) + (brief ? briefBlock(brief, true) : '')
         if (over()) return
@@ -1055,10 +1081,12 @@ export function GptLiveCall({
         // The phone's read rules only where a delegation carries its text: GA's carries none (the request is in the
         // transcript), so a marker could never match there and the model would be taught a read it can't make.
         const briefed = (rules: boolean) =>
-          briefing(language(), persona, memory, asked, undefined, undefined, phone.context, rules ? gptLivePhoneRules(phone.tools) + gptLiveBrowserBlock(browser) : '')
-        setup = { seeded, briefed, briefedText: briefed(teachesPhoneReads(billing)), phone }
-      }
-      const { briefed, briefedText, phone } = setup
+          briefing(language(), persona, sharing.snapshot(), asked, undefined, undefined, phone.context, rules ? gptLivePhoneRules(phone.tools) + gptLiveBrowserBlock(browser) : '')
+        setup = { seeded, briefed, phone }
+      } else void sharing.configure(false)
+      const { briefed, phone } = setup
+      const briefedText = briefed(teachesPhoneReads(billing))
+      const includesMemory = !!sharing.snapshot()
       phoneRef.current = phone
       // A reconnect's session gets the call so far after the turns it was seeded with.
       const said = attempt === null ? setup.seeded : [...setup.seeded, ...record.current.map(turn => ({ role: turn.role, text: turn.text }))]
@@ -1067,7 +1095,7 @@ export function GptLiveCall({
       if (seeded.length) body.history = seeded
       if (voice) body.voice = voice
       trace.current?.step(`Session requested (${String(billing)}, ${peer.iceGatheringState} ICE, ${seeded.length} history items)`)
-      const response = await gateway.http('POST', withProfile(SESSION_PATH, profile), body, SESSION_TIMEOUT_MS)
+      const response = await gateway.http('POST', withProfile(SESSION_PATH, profile), body, SESSION_TIMEOUT_MS, undefined, host || undefined)
       let answer: ReturnType<typeof sessionAnswer>
       try {
         answer = sessionAnswer(response, billing)
@@ -1087,11 +1115,19 @@ export function GptLiveCall({
       // Given with the session where the host takes it; otherwise once it starts.
       // Or only what the session couldn't take (issues 4342, 4445).
       // With the profile's voice instructions the session didn't take (hermes-conduit issue 4846).
-      const late = !answer.briefingApplied
-        ? withVoiceInstructions(teachesPhoneReads(billing, answer.dialect) ? briefedText : briefed(false), answer.voiceInstructions)
-        : answer.briefingRest
-      if (late) {
-        const sendBriefing = () => pc.current === peer && append(late, 'instructions', null)
+      if (!answer.briefingApplied || answer.briefingRest) {
+        const sendBriefing = () => {
+          if (pc.current !== peer || over()) return
+          // The offer or the channel opening can outlive consent. Even a
+          // server-supplied remainder might contain memory: rebuild from
+          // allowed inputs rather than losing the call's rules and language.
+          const rebuild = includesMemory && !sharing.snapshot()
+          const phoneRules = teachesPhoneReads(billing, answer.dialect)
+          const late = !rebuild && answer.briefingRest
+            ? answer.briefingRest
+            : withVoiceInstructions(!rebuild && phoneRules ? briefedText : briefed(phoneRules), answer.voiceInstructions)
+          append(late, 'instructions', null)
+        }
         if (dc.readyState === 'open') sendBriefing()
         else dc.addEventListener('open', sendBriefing, { once: true })
       }
