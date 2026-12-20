@@ -75,8 +75,10 @@ import {
 import { CHAT_WINDOW_LIMIT, LIVE_CALL_WINDOW_ID } from '@shared/chatWindows'
 import { baseName, pathForDraft } from './state/workspace'
 import { useLinkOpener } from './state/linkOpener'
+import { terminalMenuRoute } from './state/terminalMenu'
 import { HeaderMenu, useHeaderMenu, type HeaderMenuItem } from './components/HeaderMenu'
 import { Workbench } from './components/Workbench'
+import { CodeTerminalResume } from './components/CodeTerminalResume'
 import { BENCH_COLUMN, benchHold, benchPlace, chatBelongs, codeFolder, readBenchOpen, shownBenchWidth, writeBenchOpen } from './state/workbench'
 import { botPanelKey, readBotPanelTab, writeBotPanelTab } from './state/botPanelTab'
 import { BROWSER_COLUMN, askedDraft, browserBounds, readBrowserOpen, shownBrowserWidth, useChatBrowser, writeBrowserOpen } from './state/sharedBrowser'
@@ -991,8 +993,9 @@ function Shell({
   const runShortcut = useRef<(action: MenuAction) => void>(() => {})
   runShortcut.current = action => {
     // The Mac menu consumes these keys before the renderer sees keydown.
-    const terminal = document.activeElement?.closest('.bench-code .bench-drawer')
-    if (terminal && !terminal.dispatchEvent(new CustomEvent('terminal-menu', { detail: action, cancelable: true }))) return
+    const { target, consumed } = terminalMenuRoute(document.activeElement, action)
+    if (target && !target.dispatchEvent(new CustomEvent('terminal-menu', { detail: action, cancelable: true }))) return
+    if (consumed) return
     if (action === 'new-chat') newChat()
     else if (action === 'new-window') {
       // The main window's list of saved Hermes, each with its window button; a dashboard window asks the main window.
@@ -1075,7 +1078,7 @@ function Shell({
     }
     const onKey = (event: KeyboardEvent) => {
       // Keep readline and tmux Ctrl chords inside Code. Its shortcuts use Cmd or Ctrl+Shift.
-      if (event.ctrlKey && !event.metaKey && !event.shiftKey && event.target instanceof Element && event.target.closest('.bench-code .bench-terminal')) return
+      if (event.ctrlKey && !event.metaKey && !event.shiftKey && event.target instanceof Element && event.target.closest('.bench-code .bench-terminal, .code-resume-terminal .bench-terminal')) return
       const action = shortcutFor(event, false)
       if (!action) return
       // A terminal keeps Ctrl+B (readline, tmux's prefix) and Ctrl+K (readline's kill to the end): the key goes to the shell there.
@@ -1271,7 +1274,11 @@ function Shell({
   const benchShown = workbenchOn && section === 'chats' && !!benchRoot && benchOpen && !dockedChat
   // Code shares the drawer, but never the faded placeholder from a previous chat or a docked host: it shows the
   // chat's own folder, or the one kept from its last open, at once while the resume is still out.
-  const codeRoot = workbenchOn && section === 'code' && !dockedChat ? (chatFolder ?? null) : null
+  const [resumeCode, setResumeCode] = useState(false)
+  // The plugin's terminal socket can outlive a temporary gateway reconnect.
+  const resumeHost = !dockedChat && (connected || status.phase === 'connecting' || status.phase === 'reconnecting') ? status.url : null
+  useEffect(() => { setResumeCode(false) }, [section, status.url, status.username, selected.profile, dockedChat])
+  const codeRoot = workbenchOn && section === 'code' && !dockedChat && !resumeCode ? (chatFolder ?? null) : null
   // Turned off with Code open (or reopened on it), the window goes to Chats rather than an empty Code.
   useEffect(() => {
     if (!workbenchOn && section === 'code') setSection('chats')
@@ -4857,6 +4864,7 @@ function Shell({
                 <Workbench
                   root={workspaceRoot}
                   codeHost={codeRoot ? hostName(status.url ?? '') : undefined}
+                  onResumeTerminal={codeRoot && resumeHost ? () => setResumeCode(true) : undefined}
                   waiting={benchWaiting}
                   profile={selected.profile}
                   host={status.url}
@@ -4991,7 +4999,17 @@ function Shell({
           />
         ) : null}
         {section === 'code' ? (
-          codeRoot ? null : (
+          codeRoot ? null : workbenchOn && resumeHost ? (
+            <CodeTerminalResume
+              key={JSON.stringify([resumeHost, status.username, selected.profile ?? 'default'])}
+              connected={connected}
+              host={resumeHost}
+              hostLabel={hostName(resumeHost)}
+              profile={selected.profile}
+              onBack={resumeCode && chatFolder ? () => setResumeCode(false) : () => selectRailSection('chats')}
+              backLabel={resumeCode && chatFolder ? t('Code') : t('Chats')}
+            />
+          ) : (
             <main className="bench-empty" aria-label={t('Code')}>
               <Icon name="terminal" />
               <p className="meta">{loading ? t('Loading…') : t('Open a chat with a folder on this Hermes host to use the terminal.')}</p>
