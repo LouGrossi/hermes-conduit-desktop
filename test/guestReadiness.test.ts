@@ -242,6 +242,92 @@ describe('owner readiness', () => {
     expect(read.mock.calls.map(c => c[0])).toEqual(['GET', 'PATCH', 'PATCH'])
   })
 
+  it('clears a stale submit-time check failure when a later check succeeds, but keeps an invite refusal', async () => {
+    let offline = false
+    const read = vi.fn((_method: string, path: string) => {
+      if (offline && path.startsWith(SETUP_PATH)) throw new Error('offline')
+      return ready(path === SETUP_PATH ? 'default' : 'mei')
+    })
+    const client = target(read)
+    const invite = vi.spyOn(client, 'invite').mockRejectedValue(new Error('invite refused'))
+    await show(client)
+    const name = document.querySelector<HTMLInputElement>('form input')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(name, 'Sam')
+      name.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    offline = true
+    await click('button[type=submit]')
+    expect(document.querySelector('form .error-text')?.textContent).toBe('Could not check sharing')
+    expect(invite).not.toHaveBeenCalled()
+    offline = false
+    await click('.guest-readiness button:last-child')
+    expect(document.querySelector('form .error-text')).toBeNull()
+    expect(submit().disabled).toBe(false)
+    await click('button[type=submit]')
+    expect(document.querySelector('form .error-text')?.textContent).toBe('invite refused')
+    offline = true
+    await click('.guest-readiness button:last-child')
+    offline = false
+    await click('.guest-readiness button:last-child')
+    expect(document.querySelector('form .error-text')?.textContent).toBe('invite refused')
+  })
+
+  it('explains recovery when a guest’s only bot is missing and no replacement is ready, apart from new-invite selection', async () => {
+    let meiReady = false
+    let shared = ['default']
+    const read = vi.fn((method: string, path: string, body?: unknown) => {
+      if (method === 'PATCH') {
+        shared = (body as { bots: string[] }).bots
+        return { guest: { ...row, bots: shared } }
+      }
+      if (path.endsWith('/guests')) return { guests: [{ ...row, bots: shared }] }
+      if (path.startsWith(SETUP_PATH)) return { ...ready('mei'), ready: meiReady }
+      return ready('default')
+    })
+    const render = await show(target(read), undefined, true)
+    await render([{ id: 'mei', name: 'Mei' }])
+    await click('.guest-owner-row')
+    const note = () => document.querySelector('.guest-readiness-note')?.textContent ?? ''
+    const switches = () => [...document.querySelectorAll<HTMLInputElement>('input[role=switch]')]
+    expect(note()).toContain('Set up another bot')
+    expect(switches()[0]!.disabled).toBe(true)
+    expect(switches()[1]!.disabled).toBe(true)
+    expect(document.body.textContent).toContain('Set up')
+    meiReady = true
+    await click('.guest-readiness button:last-child')
+    expect(note()).toBe('')
+    expect(switches()[0]!.disabled).toBe(false)
+    await click('input[role=switch]', 0)
+    expect(shared).toEqual(['default', 'mei'])
+    await click('input[role=switch]', 1)
+    expect(shared).toEqual(['mei'])
+  })
+
+  it('offers a recheck, not setup advice, when a replacement cannot be checked', async () => {
+    const read = vi.fn((_method: string, path: string) => {
+      if (path.endsWith('/guests')) return { guests: [{ ...row, bots: ['default'] }] }
+      throw new Error('offline')
+    })
+    const render = await show(target(read), undefined, true)
+    await render([{ id: 'mei', name: 'Mei' }])
+    await click('.guest-owner-row')
+    expect(document.body.textContent).toContain('Check again')
+    expect(document.querySelector('.guest-readiness-note')).toBeNull()
+  })
+
+  it('points to revoking access when a guest’s only bot is missing and the host has no other bot', async () => {
+    const read = vi.fn((method: string, path: string) => {
+      if (method === 'PATCH') return { guest: { ...row, bots: ['default'] } }
+      if (path.endsWith('/guests')) return { guests: [{ ...row, bots: ['default'] }] }
+      return ready('default')
+    })
+    const render = await show(target(read), undefined, true)
+    await render([])
+    await click('.guest-owner-row')
+    expect(document.querySelector('.guest-readiness-note')?.textContent).toContain('revoke this guest’s access')
+  })
+
   it('shows the owner the first safe blocker message when Set up cannot resolve it', async () => {
     const blocker = 'HERMES_YOLO_MODE is on for this Hermes, which turns approvals off for every turn, and rooms refuse that.'
     const blocked = { ...ready('mei'), ready: false, blockers: [
