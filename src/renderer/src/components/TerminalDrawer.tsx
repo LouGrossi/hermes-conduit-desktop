@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
@@ -8,6 +8,7 @@ import { gateway, shownHostHttp } from '../gateway'
 import {
   CLOSE_GONE,
   Drawn,
+  TERMINALS_RETRY_MS,
   TERMINALS_SOCKET,
   closePath,
   createPath,
@@ -27,6 +28,7 @@ import type { TimelineStep } from '../state/benchTimeline'
 import { BotCommands } from './BenchTimeline'
 import { PaneAway } from './KeptPane'
 import { joined, layout, leaves, prunePane, readOrder, replacePane, saveOrder, terminalScope, type Pane, type Axis, type Box } from '../state/terminalPanes'
+import { endTerminal, isTerminalEnding, subscribeTerminalEnds, takeTerminalEndRefusal, terminalEndKey } from '../state/terminalEnds'
 import { TerminalTabs } from './TerminalTabs'
 import { TerminalDivider } from './TerminalDivider'
 import { TabStrip } from './TabStrip'
@@ -38,9 +40,6 @@ const BOT_TAB = 'bot'
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 type Listed = { available: boolean; reason: string | null; terminals: TerminalRow[] } | { error: string; retry: boolean } | 'loading'
-
-/** How soon a failed list read is tried again while the drawer is up (issue 681). */
-export const TERMINALS_RETRY_MS = 10_000
 
 /**
  * The workbench's terminals (issue 450), in a drawer under its views: shells
@@ -96,7 +95,15 @@ export function TerminalDrawer({
   const [changing, setChanging] = useState(false)
   const writing = useRef(false)
   const revision = useRef(0)
+  // The row this drawer is ending now: it stays on screen until the host answers.
+  const closing = useRef<string | null>(null)
+  // Keys whose End just succeeded, kept out until a list read started after the
+  // settle lands (value: the read sequence in flight when the End settled).
+  const endedKeys = useRef(new Map<string, number>())
+  const rowsRef = useRef<TerminalRow[]>([])
+  const [, gateChanged] = useReducer((n: number) => n + 1, 0)
   const http = useMemo(() => hostKey ? shownHostHttp(hostKey) : gateway.http, [hostKey])
+  const endKey = useCallback((id: string) => terminalEndKey(hostKey, profile, id), [hostKey, profile])
 
   const read = useCallback(async () => {
     if (writing.current) return
@@ -104,6 +111,7 @@ export function TerminalDrawer({
     try {
       const list = parseList(await http('GET', listPath(root, profile)))
       if (request !== revision.current) return
+      for (const [key, at] of endedKeys.current) if (at < request) endedKeys.current.delete(key)
       setListed(list)
       setReadFailed(null)
       setActive(current => current ?? list.terminals.at(-1)?.id ?? null)
@@ -137,6 +145,39 @@ export function TerminalDrawer({
     const timer = window.setInterval(() => void read(), TERMINALS_RETRY_MS)
     return () => window.clearInterval(timer)
   }, [retrying, folded, read])
+  // A confirmed End outlives this drawer: a shell the host is ending stays out
+  // of the list (no live reattach), a settled End is kept out until a fresh
+  // read lands and reads the list again, and a refusal is shown once here or on
+  // the next drawer that shows the shell.
+  useEffect(() => subscribeTerminalEnds(change => {
+    gateChanged()
+    if (!change) return
+    if (change.state === 'ended') {
+      endedKeys.current.set(change.key, revision.current)
+      void read()
+      return
+    }
+    if (change.state !== 'refused') return
+    for (const row of rowsRef.current) {
+      if (endKey(row.id) !== change.key) continue
+      const refusal = takeTerminalEndRefusal(change.key)
+      if (refusal) {
+        endedKeys.current.delete(change.key)
+        setFailed(refusal)
+      }
+    }
+  }), [endKey, read])
+  useEffect(() => {
+    for (const row of rowsRef.current) {
+      const key = endKey(row.id)
+      if (isTerminalEnding(key)) continue
+      const refusal = takeTerminalEndRefusal(key)
+      if (refusal) {
+        endedKeys.current.delete(key)
+        setFailed(refusal)
+      }
+    }
+  }, [listed, endKey])
 
   const start = async (axis?: Axis) => {
     if (writing.current || !available) return
@@ -185,22 +226,24 @@ export function TerminalDrawer({
     }
   }
   const close = async (row: TerminalRow) => {
-    if (writing.current) return
+    const key = endKey(row.id)
+    if (writing.current || isTerminalEnding(key)) return
     writing.current = true
     revision.current++
+    closing.current = row.id
     setChanging(true)
     setFailed(null)
+    let result: { ok: true } | { ok: false; error: string } = { ok: false, error: 'That terminal did not end.' }
     try {
-      await http('DELETE', closePath(row.id, profile))
-    } catch (error) {
-      if ((error as { code?: number }).code !== 404) {
-        setFailed(message(error))
-        return
-      }
+      // The DELETE lives in the shared gate so its outcome outlives this drawer.
+      result = await endTerminal(key, () => http('DELETE', closePath(row.id, profile)))
     } finally {
       writing.current = false
+      closing.current = null
       setChanging(false)
     }
+    if (!result.ok) return
+    endedKeys.current.set(key, revision.current)
     gone(row.id)
     void read()
   }
@@ -211,7 +254,10 @@ export function TerminalDrawer({
   const gone = (id: string) =>
     setListed(current => (current !== 'loading' && !('error' in current) ? { ...current, terminals: current.terminals.filter(r => r.id !== id) } : current))
 
-  const all = listed !== 'loading' && !('error' in listed) ? listed.terminals : []
+  const listedRows = listed !== 'loading' && !('error' in listed) ? listed.terminals : []
+  rowsRef.current = listedRows
+  const all = listedRows.filter(row => closing.current === row.id ||
+    (!isTerminalEnding(endKey(row.id)) && !endedKeys.current.has(endKey(row.id))))
   // Collapse orphaned branches when a shell exits the list. Always resize
   // against this same normalized tree so divider identities remain valid.
   const groups = useMemo(() => {
