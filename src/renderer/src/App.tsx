@@ -55,7 +55,7 @@ import { setDesktopCardsHost } from './state/desktopCards'
 import { setKanbanHost } from './state/useKanban'
 import { setPictureHost } from './state/gatewayPictures'
 import { LIST_COLUMN, PANEL_COLUMN, RAIL_WIDTH, besideChatFits, clampWidth, readListHidden, readWidth, shownListWidth, shownPanelWidth, writeListHidden, writeWidth } from './state/columnWidths'
-import { BesideChatPane, type BesideChat } from './components/BesideChat'
+import { BesideChatPane, type BesideChat } from './components/ChatScreen'
 import { WorkspaceTabStrip, type TabLabel } from './components/WorkspaceTabStrip'
 import {
   NO_WORKSPACE_TABS,
@@ -113,6 +113,7 @@ import { petOutKey } from '@shared/petWindows'
 import { lastReplyOf } from './state/transcriptReads'
 import { useRevealRow } from './state/revealRow'
 import { revealChatKey, revealInChat } from './state/revealInChat'
+import { panelChatDrawn } from './state/panelChat'
 import { forgetSummaries } from './state/stepSummaries'
 import { pruneWakeModelCopies } from './state/wakeModelCopies'
 import { WAKE_EVENT, wakeBindings, wakeChat, wakeProfiles, type WakeBinding } from './state/wakeSettings'
@@ -1339,6 +1340,20 @@ function Shell({
   const reviewChatKey = reviewChatIds.join('\n')
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const reviewChat = useMemo(() => ({ profile: selected.profile ?? 'default', sessionIds: reviewChatIds }), [selected.profile, reviewChatKey])
+  // A file path a reply names in the side panel's chat: the pane has no Folder of its own, so the main window's opens
+  // it, as its File link does for the chat on screen (which the Folder is the chat's of).
+  const revealPanelFile = useCallback(
+    (path: string) => {
+      setReveal(current => ({ path, id: (current?.id ?? 0) + 1, chat: revealChatKey(revealChat) }))
+      if (benchShownRef.current) return
+      lastTab.current = 'files'
+      setArtifactsOpen(false)
+      setWorkOpen(false)
+      showBrowser(false)
+      showFiles(true)
+    },
+    [showBrowser, showFiles, revealChat]
+  )
   // Each reply's end reads the open folders again: the agent may have changed files.
   const [turnsDone, setTurnsDone] = useState(0)
   // The chat's call (components/ChatCall.tsx), drawn over the chat below. A call belongs to the chat it
@@ -1705,7 +1720,14 @@ function Shell({
   // the chat, as the panel click does.
   const botsSideHolds =
     botsSide && !!roster.bots?.length && (dockedChat ? dockedChat.botChat === true : selected.botChat === true || !!openBotChat || workSessions.has(selected.id ?? ''))
-  const work = useWork(selected.profile, connected, section === 'chats' && (workOpen || botsSideHolds || !!openBotChat || workSessions.has(selected.id ?? '')))
+  // The workstream open in a Bot Chat's Work panel is that Bot Chat's, kept per dashboard and chat (useKeptBeside).
+  const [workBeside, keepWorkBeside] = useKeptBeside<BesideChat>(status.url, selected.id)
+  // A chat beside the open one: only where both fit, else the pane hides until the window widens.
+  const [beside, setBeside] = useState<BesideChat | null>(null)
+  // Read live while a Bot Chat's work, the Work panel or a side-panel chat (a workstream's own chat, or one kept
+  // beside) may show the plan line, so its checklist follows as the Work panel's does.
+  const workLive = section === 'chats' && (workOpen || botsSideHolds || !!openBotChat || workSessions.has(selected.id ?? '') || !!workBeside || !!beside)
+  const work = useWork(selected.profile, connected, workLive)
   // A resolved workstream is on the bot's Resolved page, so its chat keeps its title line, as the phone's does.
   const openWorkItem = selected.id ? work.snapshot?.items.find(item => item.kind === 'workstream' && item.sessionId === selected.id) : undefined
   const workItem: WorkItem | undefined =
@@ -1747,7 +1769,6 @@ function Shell({
     if (resolvedChatOpen) readResolvedForChat()
   }, [resolvedChatOpen, readResolvedForChat])
   /** The open bot's workstream whose chat this is, on its open list. */
-  const workstreamOf = (sessionId: string) => work.snapshot?.items.find(item => item.kind === 'workstream' && item.sessionId === sessionId)
   // An open workstream's checklist is its chat's plan, ahead of Hermes' own todo list there.
   const shownPlan = useMemo(() => chatPlan(openWorkItem, transcriptPlan), [openWorkItem, transcriptPlan])
   const delegates = useAgents(chat.liveId, connected, running)
@@ -1760,9 +1781,6 @@ function Shell({
   const outputs = useTranscriptValue(transcriptStore, state => state.items.filter(item => item.kind === 'output').length)
   const controlPulse = turnsDone + outputs
   const workBot = roster.bots?.find(bot => bot.name === (selected.profile ?? 'default'))
-  const workBesideFace = useReplyFace(workBot)
-  // The workstream open in a Bot Chat's Work panel is that Bot Chat's, kept per dashboard and chat (useKeptBeside).
-  const [workBeside, keepWorkBeside] = useKeptBeside<BesideChat>(status.url, selected.id)
   // The bot's browser: its own tabs and sign-ins, per dashboard and profile, the same in every chat with it.
   const browserBot = useMemo(
     () => (section === 'chats' && status.url ? { host: status.url, profile: selected.profile ?? 'default', botName: workBot?.title ?? 'Hermes' } : null),
@@ -2043,10 +2061,6 @@ function Shell({
     setBenchStored(width)
     writeWidth(BENCH_COLUMN, width)
   }
-  // A chat beside the open one: only where both fit, else the pane hides until the window widens.
-  const [beside, setBeside] = useState<BesideChat | null>(null)
-  const besideBot = beside ? roster.bots?.find(b => b.name === (beside.profile ?? 'default')) : undefined
-  const besideFace = useReplyFace(besideBot)
   const besideFits = besideChatFits(windowWidth, listTaken)
   const sameProfileAs = (a?: string, b?: string) => (a ?? 'default').toLowerCase() === (b ?? 'default').toLowerCase()
   // The chats in windows of their own (up to six), from the main process.
@@ -3591,6 +3605,8 @@ function Shell({
           return
         }
         if (event.type !== 'message.complete' || isWatching(sid, watching.current.liveId, watching.current.onChats)) return
+        // A chat drawn in this window's side panel notifies from the pane's own screen (state/panelChat.ts).
+        if (panelChatDrawn(sid, chatIdsOf(sid, chats.current.get(sid)?.storedId, waitingRowsRef.current))) return
         const spec = turnNotification(sid, event.payload, chats.current.get(sid), end?.streamed)
         // Notifications off: the mutes aren't asked at all (desktop#539).
         if (!spec || mutedRef.current(sid) || !notificationsEnabled()) return
@@ -3619,6 +3635,8 @@ function Shell({
       if (notified.current.has(request.id)) continue
       notified.current.add(request.id)
       if (isWatching(request.sessionId, watching.current.liveId, watching.current.onChats)) continue
+      // A chat drawn in this window's side panel notifies from the pane's own screen (state/panelChat.ts).
+      if (panelChatDrawn(request.sessionId, chatIdsOf(request.sessionId, chats.current.get(request.sessionId)?.storedId, waitingRowsRef.current))) continue
       void notify(requestNotification(request, chats.current.get(request.sessionId)), request.sessionId)
     }
   }, [requests, notify])
@@ -4902,17 +4920,29 @@ function Shell({
                     host={status.url ?? ''}
                     sessionAuthority={status.sessionAuthority === true}
                     connected={connected}
-                    author={workBot?.title ?? 'Hermes'}
-                    face={workBesideFace}
-                    display={chatDisplay}
                     onBack={() => keepWorkBeside(null)}
                     onOpenChat={() => {
                       keepWorkBeside(null)
                       setBotsSide(true)
                       setSelected({ id: workBeside.id, profile: workBeside.profile, title: workBeside.title })
                     }}
+                    onOpenLinked={(sessionId, title, options) => {
+                      keepWorkBeside(null)
+                      if (options?.workstream) setBotsSide(true)
+                      setSelected({ id: sessionId, profile: options?.profile ?? selected.profile, title, ...(options?.botChat ? { botChat: true } : {}) })
+                      setSection('chats')
+                    }}
+                    onRevealFile={path => {
+                      keepWorkBeside(null)
+                      revealPanelFile(path)
+                    }}
+                    onOpenTask={task => {
+                      setTaskFocus(focus => ({ slug: task.board, id: task.id, n: (focus?.n ?? 0) + 1 }))
+                      setSection('tasks')
+                    }}
                     onMoved={() => setProjectsChanged(n => n + 1)}
-                    work={workstreamOf(workBeside.id)}
+                    livePages={livePagesHere}
+                    work={work}
                   />
                 ) : null,
                 workPanelUp ? (
@@ -4965,14 +4995,22 @@ function Shell({
                 host={status.url ?? ''}
                 sessionAuthority={status.sessionAuthority === true}
                 connected={connected}
-                author={besideBot?.title ?? 'Hermes'}
-                face={besideFace}
-                display={chatDisplay}
                 onSwap={swapBeside}
                 onClose={() => setBeside(null)}
                 onOpenInWindow={() => void popOut(beside)}
+                onOpenLinked={(sessionId, title, options) =>
+                  setBeside(current =>
+                    current ? { id: sessionId, profile: options?.profile ?? current.profile ?? selected.profile, title } : current
+                  )
+                }
+                onRevealFile={path => revealPanelFile(path)}
+                onOpenTask={task => {
+                  setTaskFocus(focus => ({ slug: task.board, id: task.id, n: (focus?.n ?? 0) + 1 }))
+                  setSection('tasks')
+                }}
                 onMoved={() => setProjectsChanged(n => n + 1)}
-                work={(beside.profile ?? 'default') === (selected.profile ?? 'default') ? workstreamOf(beside.id) : undefined}
+                livePages={livePagesHere}
+                work={work}
               />
             ) : null}
             </PanelPresence>
