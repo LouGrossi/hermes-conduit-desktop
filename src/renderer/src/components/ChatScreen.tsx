@@ -12,6 +12,7 @@ import { pinDecision } from '../state/chatWindowPin'
 import { useChatDisplay } from '../state/display'
 import { useBusyMode } from '../state/busyMode'
 import { useBots } from '../state/useBots'
+import { allBots, currentBotProfile } from '../state/bots'
 import { useDashboardProfiles } from '../state/useDashboardProfiles'
 import { useChat } from '../state/useChat'
 import { useRequests, useWaiting } from '../state/useNeedsYou'
@@ -217,7 +218,12 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
   const host = status.url ?? ''
   // Answers kept on this computer are per dashboard, as in the main window: the plan limits read (and keep) this one's.
   setKeptAnswersHost(host)
-  const profile = request.profile
+  // Only this chat's bot is drawn here: its name and face, not every bot's chats (desktop#292).
+  // Read before the profile so a chat opened with a bot's title, or with the
+  // key it had before a Hermes profile rename, sends the roster's current key.
+  const roster = useBots(connected, host, { withSessions: false })
+  const rosterAll = useMemo(() => allBots(roster), [roster.bots, roster.hidden])
+  const profile = currentBotProfile(request.profile, rosterAll)
   const botChat = request.botChat === true
   const docked = request.docked === true
   useDashboardProfiles(status.phase, status.url)
@@ -227,8 +233,6 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
   }, [docked, host, profile])
   const display = useChatDisplay(profile, connected, true)
   const busyMode = useBusyMode(profile, connected, true)
-  // Only this chat's bot is drawn here: its name and face, not every bot's chats (desktop#292).
-  const roster = useBots(connected, host, { withSessions: false })
   const savedOrder = useSavedBotOrder(host)
   const bot = roster.bots?.find(b => b.name === (profile ?? 'default'))
   const face = useReplyFace(bot)
@@ -273,7 +277,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
     removeNote,
     setFolder,
     compressing
-  } = useChat(request.fresh ? null : request.id, profile, status.sessionAuthority === true, connected, botChat, undefined, host)
+  } = useChat(request.fresh ? null : request.id, profile, status.sessionAuthority === true, connected, botChat, undefined, host, undefined, undefined, undefined, request.profile)
   // A chat drawn in a window's side panel notifies from its own screen; the main window's notifier asks
   // state/panelChat.ts and stays quiet for it, so the same question isn't shown twice.
   useEffect(() => {
@@ -633,7 +637,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
   // A reply Hermes answered a turn of its own with, as in the main window's chat column.
   const followedUp = useFollowUps(transcriptStore, connected && !calling ? (chat.liveId ?? undefined) : undefined, profile, !drafting)
   // The bots' names on a message from or to a teammate, as in the main window's chat column.
-  const teammates = useMemo(() => [...(roster.bots ?? []), ...(roster.hidden ?? [])], [roster.bots, roster.hidden])
+  const teammates = useMemo(() => allBots(roster), [roster.bots, roster.hidden])
   // Questions Hermes stopped waiting for in this chat, kept to answer in a message.
   const expiredQuestions = useExpiredQuestions(chat.liveId)
   /** Another chat on the chat's dashboard: the main window docks it (or shows it, on the dashboard on screen). */

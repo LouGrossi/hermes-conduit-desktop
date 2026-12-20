@@ -9,6 +9,8 @@ import { silenceShown } from './silence'
 import { toMillis } from './chats'
 import { assignFaces, faceColor, starterFace } from './starterFaces'
 import { categoryOf, type BotCategory } from './botCategories'
+import { closeWorkspaceTab, type WorkspaceTab, type WorkspaceTabs } from './workspaceTabs'
+import type { PinnedReply } from './pinnedReplies'
 
 import { BOTS_META_KEY } from '../../../shared/botsMeta'
 export { BOTS_META_KEY }
@@ -61,6 +63,77 @@ export function botTitle(given: string | undefined, name: string, isDefault: boo
 
 export function botsFromProfiles(body: unknown): Bot[] {
   return rosterFromProfiles(body).bots
+}
+
+/**
+ * The profile key a Bot Chat or roster row should send for `profile`: the
+ * roster's current `name`, not a display title or a name from before a Hermes
+ * profile rename. Current names win; then `previous_names` (an open chat or
+ * session row carrying the old key); then the display title (a caller that
+ * passed the bot's title where Hermes expects its profile key). Unknown names
+ * are kept as given so a host's refusal stays visible.
+ */
+export function currentBotProfile(profile: string | undefined, bots: readonly Bot[] | null | undefined): string | undefined {
+  if (!profile || !bots?.length) return profile
+  const wanted = profile.trim().toLowerCase()
+  if (!wanted) return profile
+  const direct = bots.find(bot => bot.name.toLowerCase() === wanted)
+  if (direct) return direct.name
+  const renamed = bots.find(bot => (bot.previousNames ?? []).some(name => name.toLowerCase() === wanted))
+  if (renamed) return renamed.name
+  return bots.find(bot => bot.title.toLowerCase() === wanted)?.name ?? profile
+}
+
+/** Every bot a useBots roster holds: shown bots, then hidden ones. */
+export function allBots(roster: { bots?: Bot[] | null; hidden?: Bot[] } | null | undefined): Bot[] {
+  return [...(roster?.bots ?? []), ...(roster?.hidden ?? [])]
+}
+
+/** Whether two profile keys resolve (through the roster) to the same profile. */
+function sameResolvedProfile(a: string | undefined, b: string | undefined, bots: readonly Bot[] | null | undefined): boolean {
+  const left = currentBotProfile(a, bots) ?? a ?? 'default'
+  const right = currentBotProfile(b, bots) ?? b ?? 'default'
+  return left.toLowerCase() === right.toLowerCase()
+}
+
+/**
+ * Drop tabs for a chat whether a tab carries the previous profile key, the
+ * resolved key, or a display-title key (selected/active tabs move to the
+ * resolved key while chat rows can still carry the old one).
+ */
+export function dropTabsForRenamedProfile(
+  current: WorkspaceTabs,
+  row: { id: string | null; profile?: string },
+  bots: readonly Bot[] | null | undefined
+): { tabs: WorkspaceTabs; show?: WorkspaceTab } {
+  const target = currentBotProfile(row.profile, bots) ?? row.profile
+  const matches = (profile?: string) => sameResolvedProfile(profile, target, bots)
+  let next = current
+  let show: WorkspaceTab | undefined
+  for (const tab of current.tabs) {
+    if (tab.kind !== 'chat' || row.id === null || tab.chat.id !== row.id || !matches(tab.chat.profile)) continue
+    const closed = closeWorkspaceTab(next, tab.key)
+    if (closed.tabs !== next) {
+      next = closed.tabs
+      if (closed.show) show = closed.show
+    }
+  }
+  if (next === current) return { tabs: current }
+  const shown = show && next.tabs.some(tab => tab.key === show!.key) ? show : undefined
+  return shown ? { tabs: next, show: shown } : { tabs: next }
+}
+
+/** Drop a deleted chat's pins under any profile key resolving to the same bot. */
+export function withoutPinsForRenamedProfile(
+  current: PinnedReply[],
+  row: { id: string | null; profile?: string },
+  bots: readonly Bot[] | null | undefined
+): PinnedReply[] {
+  const target = currentBotProfile(row.profile, bots) ?? row.profile
+  return current.filter(pin => {
+    if (pin.chat !== (row.id ?? '')) return true
+    return !sameResolvedProfile(pin.profile, target, bots)
+  })
 }
 
 export interface Roster {

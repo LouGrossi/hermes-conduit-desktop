@@ -133,7 +133,7 @@ import { chatDraft, claimedDraftKey, composerDrafts, draftStoreKey } from './sta
 import { giveBackQueueWords } from './state/queueReturn'
 import { dropHost } from './state/composerHistory'
 import { openElsewhereMessage, owner } from './state/chatTakeover'
-import { rosterFromProfiles, type Bot } from './state/bots'
+import { allBots, currentBotProfile, dropTabsForRenamedProfile, rosterFromProfiles, withoutPinsForRenamedProfile, type Bot } from './state/bots'
 import type { ChatRow } from './state/chats'
 import { forgetAvatars, forgetBotAvatar, setAvatarHost, useBots } from './state/useBots'
 import { mentionCandidates, withMentionNote, withoutMentionNote } from './state/botMentions'
@@ -315,7 +315,7 @@ import { ProjectForm } from './components/NewProjectForm'
 import { useChatFolder } from './components/ChatFolder'
 import { CHAT_MOVED_KEY } from './state/projects'
 import { useAnsweringBots, useKeptLiveStatus, useLiveStatus, type KeptLiveTarget } from './state/liveStatus'
-import { loadPins, newPin, pinsOfChat, savePins, withoutChat, type PinnedReply } from './state/pinnedReplies'
+import { loadPins, newPin, pinsOfChat, savePins, type PinnedReply } from './state/pinnedReplies'
 import { PinnedRepliesSheet, type PinControls } from './components/PinnedReplies'
 import { botSeenKey, botUnread as isBotUnread, roomUnread as isRoomUnread, seeBot, seeRoom, seedRooms, useBotsSeen, useSeesBotChat } from './state/botsUnread'
 import { loadMarks, saveMarksSoon, toggleStar, isStarred, isUnread as isRowUnread, showsUnread, projectChatUnread as projectChatUnreadIn, type ChatMarks } from './state/chatMarks'
@@ -762,6 +762,21 @@ function Shell({
    * over: anything that opens a chat here (a row, a bot, New Chat, a call)
    * sets `selected` again, which closes it.
    */
+  const roster = useBots(connected, status.url ?? '')
+  const rosterAll = useMemo(() => allBots(roster), [roster.bots, roster.hidden])
+  const selectedProfile = useMemo(
+    () => currentBotProfile(selected.profile, rosterAll),
+    [selected.profile, rosterAll]
+  )
+  // Same profile treating a renamed bot's previous key (or display title) as
+  // its roster's current key, so a rewritten selection still matches rows and
+  // pane titles that carry the old key.
+  const sameBotProfile = useCallback(
+    (a?: string, b?: string) =>
+      (currentBotProfile(a, rosterAll) ?? 'default').toLowerCase() ===
+      (currentBotProfile(b, rosterAll) ?? 'default').toLowerCase(),
+    [rosterAll]
+  )
   const [docked, setDocked] = useState<{ chat: DockedChat; over: typeof selected; fromWindow?: boolean } | null>(null)
   const dockedChat = docked && docked.over === selected ? docked.chat : null
   const dockedRef = useRef(dockedChat)
@@ -831,16 +846,16 @@ function Shell({
     removeNote,
     compressing,
     react: reactTo
-  } = useChat(selected.id, selected.profile, status.sessionAuthority === true, connected, selected.botChat === true, selected.id ? undefined : selected.folder, status.url ?? '', selected.draft, selected.id ? undefined : selected.title, draftTabOpen)
+  } = useChat(selected.id, selectedProfile, status.sessionAuthority === true, connected, selected.botChat === true, selected.id ? undefined : selected.folder, status.url ?? '', selected.draft, selected.id ? undefined : selected.title, draftTabOpen, selected.profile)
   // A turn of the chat running in the gateway, on hermes dashboard, and the gateway's queue (liveWork.ts).
-  const liveWork = useLiveWork(chat.storedId ?? null, selected.profile, connected && status.sessionAuthority !== true, useTranscriptValue(transcriptStore, state => state.running), queue.some(row => row.readOnly), applyLiveWork)
+  const liveWork = useLiveWork(chat.storedId ?? null, selectedProfile, connected && status.sessionAuthority !== true, useTranscriptValue(transcriptStore, state => state.running), queue.some(row => row.readOnly), applyLiveWork)
   // What this window shows of the transcript; the transcript itself is drawn by LiveTranscript, so a streaming
   // reply runs that, not App, once a frame (desktop#212).
   const running = useTranscriptValue(transcriptStore, state => state.running)
   // Hermes Desktop's `awaitingResponse`: true from a send until the turn's first reply payload.
   const awaitingFirstReply = useTranscriptValue(transcriptStore, awaitingResponse)
   // The ring's dot: the chat's provider's plan limits, read again as a reply starts and ends (hermes-conduit issue 3847).
-  const planLimits = usePlanLimits(selected.profile, chat.provider, running, RING_FRESH_MS, connected, chatOpening)
+  const planLimits = usePlanLimits(selectedProfile, chat.provider, running, RING_FRESH_MS, connected, chatOpening)
   const runningStatus = useTranscriptValue(transcriptStore, state => state.status)
   // The open reply's current step, for its bot's line in the Bots list.
   const liveDoingNow = useTranscriptValue(transcriptStore, state => (state.running ? liveDoing(state.items, state.status) : null))
@@ -1160,7 +1175,6 @@ function Shell({
     return () => window.removeEventListener('wheel', onWheel)
   }, [])
 
-  const roster = useBots(connected, status.url ?? '')
   rosterBots.current = roster.bots
   useEffect(() => {
     const draft = draftAwaitingRoster.current
@@ -1190,11 +1204,11 @@ function Shell({
   const [managingChatCategories, setManagingChatCategories] = useState(false)
   const roomOrder = useSyncedOrder(status.url ?? '', connected, prefsHttp, 'rooms')
   const orderedRoster = useMemo(() => (roster.bots ? orderedBots(roster.bots, botOrder.order) : null), [roster.bots, botOrder.order])
-  const glowBots = useMemo(() => [...(roster.bots ?? []), ...roster.hidden], [roster.bots, roster.hidden])
+  const glowBots = useMemo(() => allBots(roster), [roster.bots, roster.hidden])
   // Thinking and Tool cards as the profile's settings say; read again after a visit to Settings.
-  const chatDisplay = useChatDisplay(selected.profile, connected, section === 'chats')
-  const busyMode = useBusyMode(selected.profile, connected, section === 'chats')
-  const chatBot = roster.bots?.find(b => b.name === (selected.profile ?? 'default'))
+  const chatDisplay = useChatDisplay(selectedProfile, connected, section === 'chats')
+  const busyMode = useBusyMode(selectedProfile, connected, section === 'chats')
+  const chatBot = roster.bots?.find(b => b.name === (selectedProfile ?? 'default'))
   const botTitle = chatBot?.title ?? 'Hermes'
   const chatFace = useReplyFace(chatBot)
   const [quote, setQuote] = useState<QuoteRequest | null>(null)
@@ -1821,19 +1835,19 @@ function Shell({
   // An open workstream's checklist is its chat's plan, ahead of Hermes' own todo list there.
   const shownPlan = useMemo(() => chatPlan(openWorkItem, transcriptPlan), [openWorkItem, transcriptPlan])
   const delegates = useAgents(chat.liveId, connected, running)
-  const chatTasks = useChatTasks(chat.storedId ?? chat.liveId, selected.profile, connected, running)
-  const replySpeeds = useReplySpeeds(chat.storedId ?? chat.liveId, selected.profile, connected, running)
+  const chatTasks = useChatTasks(chat.storedId ?? chat.liveId, selectedProfile, connected, running)
+  const replySpeeds = useReplySpeeds(chat.storedId ?? chat.liveId, selectedProfile, connected, running)
   const [drafting, setDrafting] = useState(false)
-  const followedUp = useFollowUps(transcriptStore, connected && !calling ? (chat.liveId ?? undefined) : undefined, selected.profile, !drafting)
+  const followedUp = useFollowUps(transcriptStore, connected && !calling ? (chat.liveId ?? undefined) : undefined, selectedProfile, !drafting)
   const predictions = usePredictions(transcriptStore, connected && !calling ? (chat.liveId ?? undefined) : undefined)
   // Hermes may have changed the goal, loop or heartbeat: a turn ended or a command answered.
   const outputs = useTranscriptValue(transcriptStore, state => state.items.filter(item => item.kind === 'output').length)
   const controlPulse = turnsDone + outputs
-  const workBot = roster.bots?.find(bot => bot.name === (selected.profile ?? 'default'))
+  const workBot = roster.bots?.find(bot => bot.name === (selectedProfile ?? 'default'))
   // The bot's browser: its own tabs and sign-ins, per dashboard and profile, the same in every chat with it.
   const browserBot = useMemo(
-    () => (section === 'chats' && status.url ? { host: status.url, profile: selected.profile ?? 'default', botName: workBot?.title ?? 'Hermes' } : null),
-    [section, status.url, selected.profile, workBot?.title]
+    () => (section === 'chats' && status.url ? { host: status.url, profile: selectedProfile ?? 'default', botName: workBot?.title ?? 'Hermes' } : null),
+    [section, status.url, selectedProfile, workBot?.title]
   )
   /** The Bot Chat a workstream's chat is going back to, which opens where it was left (desktop#755). */
   const backToBotChat = useRef<string | null>(null)
@@ -2161,6 +2175,14 @@ function Shell({
   const [tabs, setTabs] = useState<WorkspaceTabs>(NO_WORKSPACE_TABS)
   const tabsRef = useRef(tabs)
   tabsRef.current = tabs
+  // Drop tabs for a chat whether the tab carries the previous profile key or
+  // the resolved one after a Hermes rename (selected and active tabs move to
+  // the resolved key while chat rows can still hold the old one).
+  const dropRenamedChatTabs = useCallback(
+    (current: WorkspaceTabs, row: { id: string | null; profile?: string }) =>
+      dropTabsForRenamedProfile(current, row, rosterAll),
+    [rosterAll]
+  )
   const tabCount = useRef(0)
   const nextTabKey = () => `tab-${++tabCount.current}`
   useEffect(() => {
@@ -2264,9 +2286,10 @@ function Shell({
   const popOut = useCallback(
     async (target: { id: string; profile?: string; title?: string; botChat?: boolean; host?: string; lineageRoot?: string }) => {
       const far = !!target.host && target.host !== status.url
+      const targetProfile = far ? target.profile : (currentBotProfile(target.profile, rosterAll) ?? target.profile)
       // Another dashboard's row brings its own: its window keys the chat's saved Pinned place and category by it (desktop#1467 review).
-      const lineageRoot = far ? target.lineageRoot : list.rows?.find(row => row.id === target.id && sameProfileAs(row.profile, target.profile))?.lineageRoot
-      const bot = far ? undefined : roster.bots?.find(b => sameProfileAs(b.name, target.profile))
+      const lineageRoot = far ? target.lineageRoot : list.rows?.find(row => row.id === target.id && sameBotProfile(row.profile, targetProfile))?.lineageRoot
+      const bot = far ? undefined : roster.bots?.find(b => sameBotProfile(b.name, targetProfile))
       const onScreen = !far && (target.id === selected.id || target.id === chat.storedId)
       // A call in the chat on screen would end with it: the header says so, and a row's menu does the same.
       // So would one in the docked chat, which a new window of its own would close (one it has already only comes forward).
@@ -2282,11 +2305,11 @@ function Shell({
       const nextBot =
         onScreen && (target.botChat || bot?.botChatId === target.id)
           ? (orderedRoster ?? roster.bots ?? [])
-              .filter(b => !sameProfileAs(b.name, target.profile) && (!b.botChatId || (b.botChatId !== target.id && !chatWindowIds.includes(b.botChatId))))
+              .filter(b => !sameBotProfile(b.name, targetProfile) && (!b.botChatId || (b.botChatId !== target.id && !chatWindowIds.includes(b.botChatId))))
               .sort((a, b) => (b.lastActive ?? 0) - (a.lastActive ?? 0))[0]
           : undefined
       // A chat in a tab gives its place to the tab beside it, as closing that tab would.
-      const besideTab = onScreen && !nextBot ? dropChatTabs(tabsRef.current, target).show : undefined
+      const besideTab = onScreen && !nextBot ? dropRenamedChatTabs(tabsRef.current, target).show : undefined
       if (nextBot) openBot(nextBot)
       else if (besideTab) {
         setTabs(current => ({ ...current, active: besideTab.key }))
@@ -2295,7 +2318,7 @@ function Shell({
       else if (onScreen) setSelected({ id: null, profile: selected.profile, draft: ++draftCount.current })
       const opened = await window.conduit.openChatWindow({
         id: target.id,
-        profile: target.profile,
+        profile: targetProfile,
         title: target.title,
         author: bot?.title ?? 'Hermes',
         host: target.host ?? status.url,
@@ -2307,8 +2330,8 @@ function Shell({
         if (onScreen)
           setSelected(current =>
             // Back only if nothing else was opened meanwhile.
-            (nextBot ? current.id === (nextBot.botChatId ?? null) && sameProfileAs(current.profile, nextBot.name) : current.id === null && current.profile === selected.profile)
-              ? { id: target.id, profile: target.profile, title: target.title, botChat: target.botChat }
+            (nextBot ? current.id === (nextBot.botChatId ?? null) && sameBotProfile(current.profile, nextBot.name) : current.id === null && current.profile === selected.profile)
+              ? { id: target.id, profile: targetProfile, title: target.title, botChat: target.botChat }
               : current
           )
         // At the limit, say so; otherwise its dashboard went (a sign-out, a switch) as it opened.
@@ -2318,7 +2341,7 @@ function Shell({
       }
       setBeside(current => (current?.id === target.id ? null : current))
     },
-    [roster.bots, list.rows, orderedRoster, openBot, selected.id, selected.profile, chat.storedId, status.url, callHere, dockedCalling, docked, chatWindowIds]
+    [roster.bots, rosterAll, sameBotProfile, list.rows, orderedRoster, openBot, selected.id, selected.profile, chat.storedId, status.url, callHere, dockedCalling, docked, chatWindowIds, dropRenamedChatTabs]
   )
   /** A row whose chat has a window of its own brings that window to the front; any other opens here. */
   const selectRow = useCallback(
@@ -2332,8 +2355,8 @@ function Shell({
   )
   // Opening the pane's chat in the chat's column, or a chat of another profile, closes it.
   useEffect(() => {
-    if (beside && (selected.id === beside.id || !sameProfileAs(selected.profile, beside.profile))) setBeside(null)
-  }, [beside, selected.id, selected.profile])
+    if (beside && (selected.id === beside.id || !sameBotProfile(selected.profile, beside.profile))) setBeside(null)
+  }, [beside, selected.id, selected.profile, sameBotProfile])
   /** Open Beside: the row opens, and the chat on screen stays in the pane (an ordinary chat of the same profile only). */
   const openBeside = (row: ChatRow) => {
     const keeps = !!selected.id && !selected.botChat && selected.id !== row.id
@@ -2380,6 +2403,20 @@ function Shell({
       }),
     [pinHost]
   )
+  // Pins kept before a Hermes profile rename carry the old key; read them
+  // through the roster so the bar and the sheet still find them.
+  const readablePins = useMemo(
+    () => pins.map(pin => {
+      const profile = currentBotProfile(pin.profile, rosterAll)
+      return profile && profile !== pin.profile ? { ...pin, profile } : pin
+    }),
+    [pins, rosterAll]
+  )
+  const withoutChatPins = useCallback(
+    (current: PinnedReply[], row: { id: string | null; profile?: string }) =>
+      withoutPinsForRenamedProfile(current, row, rosterAll),
+    [rosterAll]
+  )
   const [pinSheet, setPinSheet] = useState<{ scope: 'chat' | 'all'; editing?: string } | null>(null)
   const [pinReveal, setPinReveal] = useState<{ pin: PinnedReply; expires: number } | null>(null)
   // Bumped by a chat's own Delete, Rename, Archive and Move: an open project page reads its chats again (desktop#1172).
@@ -2407,7 +2444,7 @@ function Shell({
       list.patchRow(row.id, patch)
       // A deleted chat's tab closes; on screen, the tab beside it shows in its place.
       const tabsBefore = tabsRef.current
-      const dropped = patch === null ? dropChatTabs(tabsBefore, row) : undefined
+      const dropped = patch === null ? dropRenamedChatTabs(tabsBefore, row) : undefined
       if (dropped) setTabs(dropped.tabs)
       if (patch === null && (selected.id === row.id || chat.storedId === row.id)) {
         if (dropped?.show) setSelected(tabTarget(dropped.show))
@@ -2415,8 +2452,8 @@ function Shell({
       }
       if (patch === null) setBeside(current => (current?.id === row.id ? null : current))
       if (patch === null) window.conduit.closeChatWindows([row.id])
-      // A deleted chat's pins go with it.
-      if (patch === null) updatePins(current => withoutChat(current, row.profile, row.id))
+      // A deleted chat's pins go with it, under either key it may carry.
+      if (patch === null) updatePins(current => withoutChatPins(current, row))
       try {
         await mutateSession(gateway.http, row.id, row.profile, patch)
         // And its category once Hermes has deleted it (issue 3658), from the list or the open chat's ⋯ menu.
@@ -2434,7 +2471,7 @@ function Shell({
       setProjectsChanged(n => n + 1)
       return true
     },
-    [list, selected.id, chat.storedId, newChat, updatePins, status.url, categoriesHttp]
+    [list, selected.id, chat.storedId, newChat, updatePins, dropRenamedChatTabs, withoutChatPins, status.url, categoriesHttp]
   )
   /** Pin or unpin another combined dashboard's chat on its owning host (issue 1427). */
   const pinOtherChat = useCallback(async (row: OtherChatRow): Promise<boolean> => {
@@ -2782,7 +2819,7 @@ function Shell({
       }
     )
     const steps: ChatMenuSteps = {
-      openBeside: besideFits && row.id !== selected.id && row.id !== beside?.id && sameProfileAs(row.profile, selected.profile) ? () => openBeside(row) : undefined,
+      openBeside: besideFits && row.id !== selected.id && row.id !== beside?.id && sameBotProfile(row.profile, selected.profile) ? () => openBeside(row) : undefined,
       openInTab: chatWindowIds.includes(row.id) ? undefined : () => openRowInTab(row),
       openInWindow: { shown: chatWindowIds.includes(row.id), open: () => void popOut({ id: row.id, profile: row.profile, title: row.title }) },
       // An unpinned or archived chat leaves the saved pinned order, as from its row's menu (desktop#503).
@@ -2891,7 +2928,7 @@ function Shell({
   )
   // Pinned replies in the open chat: ⋯'s Pin reply, the bar, and the list from the bar or the Chats list.
   const pinChat = chat.storedId ?? selected.id
-  const chatPins = useMemo(() => pinsOfChat(pins, selected.profile, pinChat), [pins, selected.profile, pinChat])
+  const chatPins = useMemo(() => pinsOfChat(readablePins, selectedProfile, pinChat), [readablePins, selectedProfile, pinChat])
   const revealPin = pinReveal && pinReveal.expires > Date.now() && pinReveal.pin.chat === pinChat ? pinReveal.pin : null
   const clearPinReveal = useCallback(() => setPinReveal(null), [])
   const refreshPins = useCallback(
@@ -2906,7 +2943,7 @@ function Shell({
       ? {
           list: chatPins,
           pin: (item, passage) =>
-            updatePins(current => [...current, newPin({ kind: 'assistant', ...item }, pinChat, selected.profile, title || t('Chat'), Date.now(), passage)]),
+            updatePins(current => [...current, newPin({ kind: 'assistant', ...item }, pinChat, selectedProfile, title || t('Chat'), Date.now(), passage)]),
           unpin: pin => updatePins(current => current.filter(p => p.id !== pin.id)),
           label: pin => setPinSheet({ scope: 'chat', editing: pin.id }),
           showAll: () => setPinSheet({ scope: 'chat' }),
@@ -2916,13 +2953,13 @@ function Shell({
         }
       : undefined
   const pinChatTitle = (pin: PinnedReply) =>
-    cleanTitle(list.rows?.find(r => r.id === pin.chat && (r.profile ?? 'default').toLowerCase() === pin.profile.toLowerCase())?.title ?? '') ||
+    cleanTitle(list.rows?.find(r => r.id === pin.chat && sameBotProfile(r.profile, pin.profile))?.title ?? '') ||
     pin.chatTitle ||
     t('Chat')
   const openPin = (pin: PinnedReply) => {
     setPinSheet(null)
     setPinReveal({ pin, expires: Date.now() + 20_000 })
-    if (pin.chat !== pinChat || (pin.profile || 'default').toLowerCase() !== (selected.profile || 'default').toLowerCase())
+    if (pin.chat !== pinChat || !sameBotProfile(pin.profile, selected.profile))
       setSelected({ id: pin.chat, profile: pin.profile === 'default' ? undefined : pin.profile, title: pinChatTitle(pin) })
     setSection('chats')
   }
@@ -2934,9 +2971,9 @@ function Shell({
     (next: string | null) => {
       // Any change of profile closes the chat kept beside; chat windows stay, each a chat of its own bot (Eric, 2026-11-21).
       setChatProfile(next)
-      if (next) setBeside(current => (current && !sameProfileAs(current.profile, next) ? null : current))
+      if (next) setBeside(current => (current && !sameBotProfile(current.profile, next) ? null : current))
       if (!next) return
-      const same = (name: string | undefined) => (name ?? 'default').toLowerCase() === next.toLowerCase()
+      const same = (name: string | undefined) => sameBotProfile(name, next)
       if (same(selected.profile) && !selected.botChat) return
       // A chat with a window of its own stays there: shown here, its window would close.
       const newest = (listedRows ?? [])
@@ -2945,7 +2982,7 @@ function Shell({
       setBotsSide(false)
       setSelected(newest ? { id: newest.id, profile: newest.profile, title: newest.title } : { id: null, profile: next, draft: ++draftCount.current })
     },
-    [selected.profile, selected.botChat, listedRows, chatWindowIds]
+    [selected.profile, selected.botChat, listedRows, chatWindowIds, sameBotProfile]
   )
   // A bot row's menu: Pin, Duplicate, Hide, Show and Delete, on the bot's own host (`host`: another combined
   // dashboard's, through its kept connection; this dashboard's when absent). Answers what went wrong, if anything.
@@ -3546,16 +3583,16 @@ function Shell({
       if (archived !== false) {
         list.patchRow(row.id, null)
         // An archived chat's tab closes, as a deleted one's does; on screen, the tab beside it shows.
-        const dropped = dropChatTabs(tabsRef.current, row)
+        const dropped = dropRenamedChatTabs(tabsRef.current, row)
         if (dropped.tabs !== tabsRef.current) setTabs(dropped.tabs)
         const next = dropped.show ? tabTarget(dropped.show) : { id: null, profile: newChatBot(), draft: ++draftCount.current }
-        setSelected(current => sameProfileAs(current.profile, row.profile) &&
+        setSelected(current => sameBotProfile(current.profile, row.profile) &&
           (current.id === row.id || (current === selected && chat.storedId === row.id))
           ? next
           : current)
-        setBeside(current => current?.id === row.id && sameProfileAs(current.profile, row.profile) ? null : current)
+        setBeside(current => current?.id === row.id && sameBotProfile(current.profile, row.profile) ? null : current)
         window.conduit.closeChatWindows([row.id])
-        if (archived === null) updatePins(current => withoutChat(current, row.profile, row.id))
+        if (archived === null) updatePins(current => withoutChatPins(current, row))
       }
       void list.reload()
       setProjectsChanged(n => n + 1)
@@ -3612,9 +3649,9 @@ function Shell({
   const paneIsPick = isPanePick(chat.storedId, selected.id)
   const notifyTitle = notificationTitleFor({ pick: paneIsPick, workItem, botChat: selected.botChat, title, chatTitle: chat.title, selectedTitle: selected.title })
   // Kept only while the live session is the pick's profile's (keepChatRef).
-  keepChatRef(chats.current, chat.liveId, chat.profile, selected.profile, {
+  keepChatRef(chats.current, chat.liveId, chat.profile, selectedProfile, {
     storedId: chat.storedId,
-    profile: selected.profile,
+    profile: selectedProfile,
     title: notifyTitle || undefined,
     bot: botTitle
   })
@@ -3669,7 +3706,7 @@ function Shell({
   // The chat on screen isn't watched while another dashboard's chat is docked over it.
   watching.current = { liveId: chat.liveId, onChats: section === 'chats' && !dockedChat }
   // A reply in the chat on screen sends the phone no push while a turn runs in it here (chatOnScreen.ts).
-  useChatOnScreen(selected.profile, [chat.liveId, chat.storedId], running, section === 'chats' && !dockedChat, connected, status.url ?? '')
+  useChatOnScreen(selectedProfile, [chat.liveId, chat.storedId], running, section === 'chats' && !dockedChat, connected, status.url ?? '')
   const notify = useCallback(
     async (
       spec: NotificationSpec,
@@ -3959,9 +3996,9 @@ function Shell({
     const next = profileFollowingOpenChat(chatProfileRef.current, selected)
     if (!next) return
     setChatProfile(next)
-    setBeside(current => (current && !sameProfileAs(current.profile, next) ? null : current))
+    setBeside(current => (current && !sameBotProfile(current.profile, next) ? null : current))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected.id, selected.profile])
+  }, [selected.id, selected.profile, sameBotProfile])
   // So does a chat of this dashboard's opening (New Chat, a Needs you row, a send making one), which the far
   // filter would hide from the list.
   useEffect(() => {
@@ -4861,7 +4898,7 @@ function Shell({
                   onOpenInTab={openRowInTab}
                   onOpenInWindow={row => void popOut({ id: row.id, profile: row.profile, title: row.title, host: (row as Partial<OtherChatRow>).host, lineageRoot: row.lineageRoot })}
                   windowIds={chatWindowIds}
-                  canOpenBeside={row => row.id !== selected.id && row.id !== beside?.id && sameProfileAs(row.profile, selected.profile)}
+                  canOpenBeside={row => row.id !== selected.id && row.id !== beside?.id && sameBotProfile(row.profile, selected.profile)}
                   onNewChat={newChat}
                   bots={roster.bots}
                   profile={chatProfile}
@@ -4894,7 +4931,7 @@ function Shell({
                   projects={projectFilter}
                   onNeedsYou={waiting.available || otherWaiting.length ? () => setSection('needs') : undefined}
                   searchScope={markHost}
-                  onPinnedReplies={pins.length || farPins.length ? () => setPinSheet({ scope: 'all' }) : undefined}
+                  onPinnedReplies={readablePins.length || farPins.length ? () => setPinSheet({ scope: 'all' }) : undefined}
                   moveTargets={moveTargets}
                   onMove={moveToProject}
                   otherRows={otherChats}
@@ -5036,8 +5073,8 @@ function Shell({
               <PanelPresence edge="pop">
                 {pinSheet ? (
                   <PinnedRepliesSheet
-                    pins={farPins.length ? [...pins, ...farPins] : pins}
-                    open={{ profile: selected.profile, chat: pinChat }}
+                    pins={farPins.length ? [...readablePins, ...farPins] : readablePins}
+                    open={{ profile: selectedProfile ?? selected.profile, chat: pinChat }}
                     initialScope={pinSheet.scope}
                     editing={pinSheet.editing}
                     chatTitle={shownPinTitle}
