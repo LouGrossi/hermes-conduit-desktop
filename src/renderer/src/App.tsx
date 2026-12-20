@@ -6,7 +6,7 @@ import { ROOM_LEAVE_CAPABILITY } from './state/roomCopies'
 import { isPanePick, notificationTitleFor } from './state/notifications'
 import { ROOM_FILES_CAPABILITY, ROOM_FILES_LINKED_CAPABILITY, ROOM_FILE_PICTURES_CAPABILITY, ROOM_FILE_READS_CAPABILITY } from './state/roomFiles'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type ComponentProps, type RefObject } from 'react'
-import { gateway, keptGateway, shownHostHttp } from './gateway'
+import { gateway, keptGateway, shownHostHttp, dashboardHttp } from './gateway'
 import { liveCallTarget } from './state/liveCallTarget'
 import { draftAgents, type OwnHermesBot } from './state/roomDrafts'
 import { arrange, farBotFor, mixedTiles, orderedBots, useBotOrder, useMixedBotOrder, useSyncedOrder, type MixedTile } from './state/botOrder'
@@ -132,9 +132,9 @@ import { chatDraft, claimedDraftKey, composerDrafts, draftStoreKey } from './sta
 import { giveBackQueueWords } from './state/queueReturn'
 import { dropHost } from './state/composerHistory'
 import { openElsewhereMessage, owner } from './state/chatTakeover'
-import type { Bot } from './state/bots'
+import { rosterFromProfiles, type Bot } from './state/bots'
 import type { ChatRow } from './state/chats'
-import { forgetAvatars, setAvatarHost, useBots } from './state/useBots'
+import { forgetAvatars, forgetBotAvatar, setAvatarHost, useBots } from './state/useBots'
 import { mentionCandidates, withMentionNote, withoutMentionNote } from './state/botMentions'
 import { disbandWarning, followRoom, type Room } from './state/groups'
 import { readRoomChatsKept, useRooms } from './state/useGroups'
@@ -223,10 +223,12 @@ import { AppLockSetting, LockedScreen } from './components/AppLock'
 import { AskDashboardSetting, DashboardChoice } from './components/AskDashboard'
 import { CombineDashboardsSetting, HostBadgeMark } from './components/CombinedDashboards'
 import {
+  BotsAutoOpenHold,
   hostBadge,
   keptHiddenBots,
   keptStateLabel,
   showProfileAfterSwitch,
+  editProfileAfterSwitch,
   forgetAfterSwitch,
   type HostBadge,
   openRoomAfterSwitch,
@@ -236,6 +238,7 @@ import {
   refreshKeptHostChats,
   takeBotAfterSwitch,
   takeProfileAfterSwitch,
+  takeEditProfileAfterSwitch,
   keptWorkKey,
   takeRoomAfterSwitch,
   newChatAfterSwitch,
@@ -244,6 +247,7 @@ import {
   useKeptWork,
   useKeptRooms,
   useKeptCanDisband,
+  useKeptGuestHosts,
   dropKeptRoom,
   keptChatsRead,
   dropKeptCopy,
@@ -1636,6 +1640,8 @@ function Shell({
   /** Edit profile from Settings or the profile strip: the section to go back to, and a switch to Bots that keeps the editor. */
   const profileEditReturn = useRef<Section | null>(null)
   const keepEditor = useRef(false)
+  /** Holds the Bots page's auto-open for the commit a carried Edit Bot opens its editor in (BotsAutoOpenHold). */
+  const botsAutoOpen = useRef(new BotsAutoOpenHold())
   useEffect(() => {
     if (keepEditor.current) keepEditor.current = false
     else {
@@ -1644,7 +1650,7 @@ function Shell({
     }
   }, [section])
   /** The phone's Profiles card Edit (and Settings > Edit profile): Edit Bot for any profile, Bots or not, then back where it was opened. */
-  const editProfile = (bot: Bot) => {
+  const editProfile = useCallback((bot: Bot) => {
     setNewBot(false)
     if (section !== 'bots') {
       profileEditReturn.current = section
@@ -1652,7 +1658,23 @@ function Shell({
       setSection('bots')
     }
     setEditingBot(bot)
-  }
+  }, [section])
+  /**
+   * Edit Bot for any bot: this dashboard's opens here; another combined dashboard's goes to its own dashboard,
+   * whose window opens its editor once its bots are read (`editProfileAfterSwitch`), as its New Bot and settings do.
+   */
+  const editBot = useCallback(
+    async (bot: Bot, host?: string) => {
+      if (!host || host === status.url) {
+        editProfile(bot)
+        return
+      }
+      if (!(await switchEndingCall(hostName(host)))) return
+      editProfileAfterSwitch({ host, bot })
+      switchCarrying(host)
+    },
+    [status.url, editProfile]
+  )
   /** New Bot from the bots sidebar: it opens on Bots wherever the sidebar is. */
   const newBotFromSide = () => {
     setEditingBot(null)
@@ -2035,6 +2057,8 @@ function Shell({
   const otherBots = useKeptBots(keptHosts, botsListShown || section === 'chats' || section === 'settings' || section === 'tasks' || section === 'needs')
   // ...with their pills, from their work read there (Eric, 2026-11-21: another host's "needs you" didn't show).
   const otherWork = useKeptWork(otherBots, botsListShown || section === 'chats')
+  // Which combined dashboards' plugin keeps guests: a far bot's Share with a guest where its own host serves it.
+  const keptGuestHosts = useKeptGuestHosts(keptHosts, botsListShown)
   // The chat list's profile column, beside the list's own width: the list gives way to it before the chat does.
   // The same tiles ChatList draws (profileTiles below): none until this host's roster is read, other dashboards' once it has an address.
   const columnTiles = orderedRoster ? orderedRoster.length + (status.url ? otherBots.length : 0) : 0
@@ -2864,17 +2888,27 @@ function Shell({
     },
     [selected.profile, selected.botChat, listedRows, chatWindowIds]
   )
-  // A bot row's menu: Pin, Duplicate, Hide, Show and Delete. Answers what went wrong, if anything.
+  // A bot row's menu: Pin, Duplicate, Hide, Show and Delete, on the bot's own host (`host`: another combined
+  // dashboard's, through its kept connection; this dashboard's when absent). Answers what went wrong, if anything.
   const botAction = useCallback(
-    async (kind: BotAction, bot: Bot): Promise<string | null> => {
-      const rpc = (method: string, params?: Record<string, unknown>) => gateway.rpc(method, params)
+    async (kind: BotAction, bot: Bot, host?: string): Promise<string | null> => {
+      const far = !!host && host !== status.url
+      const rpc = far
+        ? keptGateway(host!).rpc
+        : (method: string, params?: Record<string, unknown>) => gateway.rpc(method, params)
       try {
         if (kind === 'pin' || kind === 'unpin') {
           if (!(await writeMeta(rpc, bot, { pinned: kind === 'pin' ? true : undefined }))) return t('Couldn’t save that change. Try again.')
         } else if (kind === 'hide' || kind === 'show') {
           if (!(await writeMeta(rpc, bot, { hidden: kind === 'hide' ? true : undefined }))) return t('Couldn’t save that change. Try again.')
         } else if (kind === 'duplicate') {
-          const taken = [...(roster.bots ?? []), ...roster.hidden].map(b => b.name)
+          // The names taken on the bot's own host, read fresh there so a copy made a minute ago isn't taken twice.
+          const taken = far
+            ? await rpc('profiles.list', {}).then(body => {
+                const list = rosterFromProfiles(body)
+                return [...list.bots, ...list.hidden].map(b => b.name)
+              })
+            : [...(roster.bots ?? []), ...roster.hidden].map(b => b.name)
           const copy = await duplicateBot(rpc, bot, taken)
           if (!copy.lookSaved) return t('The bot was created, but its picture or look was not saved. Edit the bot to try again.')
         } else if (kind === 'delete') {
@@ -2886,20 +2920,28 @@ function Shell({
             ))
           )
             return null
-          await gateway.http('DELETE', `/api/profiles/${encodeURIComponent(bot.name)}`, undefined, 30000)
-          forgetAvatars()
-          // Its own window background and stored picture go with it (desktop#1265).
-          const host = await window.conduit.status().then(s => s.url, () => null)
-          if (host) void forgetBotBackground(host, bot.name, { deleted: true })
+          if (far) {
+            await keptGateway(host!).http('DELETE', `/api/profiles/${encodeURIComponent(bot.name)}`, undefined, 30000)
+            forgetBotAvatar(host!, bot.name)
+            // Its own background and stored picture on that host go with it too (desktop#1265).
+            void forgetBotBackground(host!, bot.name, { deleted: true })
+          } else {
+            await gateway.http('DELETE', `/api/profiles/${encodeURIComponent(bot.name)}`, undefined, 30000)
+            forgetAvatars()
+            // Its own window background and stored picture go with it (desktop#1265).
+            const home = await window.conduit.status().then(s => s.url, () => null)
+            if (home) void forgetBotBackground(home, bot.name, { deleted: true })
+          }
         }
         return null
       } catch (e) {
         return t('Couldn’t save that change: {error}', { error: e instanceof Error ? e.message : String(e) })
       } finally {
-        void roster.refresh()
+        if (far) window.dispatchEvent(new Event(KEPT_BOTS_CHANGED))
+        else void roster.refresh()
       }
     },
-    [roster]
+    [roster, status.url]
   )
   /**
    * Files bots under a category (null: out of theirs), each on its own Hermes: this host's over the gateway,
@@ -2974,8 +3016,8 @@ function Shell({
   // The group chats in the person's order (synced as groups.order), a room it doesn't name first.
   const orderedRooms = useMemo(() => (groupRooms.rooms ? arrange(groupRooms.rooms, roomOrder.order, r => r.roomId, 'rooms') : groupRooms.rooms), [groupRooms.rooms, roomOrder.order])
   const roomInvites = useRoomInvites(connected, status.url ?? '')
-  // Share with a guest from a bot's menu: the bot it was opened from comes first.
-  const [guestShare, setGuestShare] = useState<OwnBot | null>(null)
+  // Share with a guest from a bot's menu: the bot it was opened from comes first; `host`: another combined dashboard's.
+  const [guestShare, setGuestShare] = useState<(OwnBot & { host?: string }) | null>(null)
   const [openInvite, setOpenInvite] = useState<string | null>(null)
   const shownInvite = openInvite ? roomInvites.invites.find(i => i.id === openInvite) : undefined
   const roomCopies = useRoomCopies(connected, status.url ?? '', roomInvites.capabilities)
@@ -3788,6 +3830,16 @@ function Shell({
     const bot = takeBotAfterSwitch(statusUrl, roster.bots)
     if (bot) openBot(bot)
   }, [statusUrl, roster.bots, openBot])
+  // Edit Bot for another combined dashboard's bot: its editor opens here once this dashboard's bots are read.
+  useEffect(() => {
+    if (!connected || roster.bots === undefined) return
+    const bot = takeEditProfileAfterSwitch(statusUrl, roster.bots)
+    if (bot) {
+      // The Bots auto-open effect reads `editingBot` as still null in this commit: hold it until the editor is set.
+      botsAutoOpen.current.hold()
+      editProfile(bot)
+    }
+  }, [connected, statusUrl, roster.bots, editProfile])
   /**
    * Another dashboard's face in the chat list's column: the list shows that profile's chats, read through its
    * kept connection, with no switch, and its newest listed chat opens docked, as this dashboard's faces open
@@ -4234,7 +4286,13 @@ function Shell({
   }, [status.url, backgroundProfile, section])
   // Bots has no page of its own (Eric, 2026-11-20): it opens the bot last opened here, else the one used most recently.
   useEffect(() => {
-    if (section !== 'bots' || newBot || editingBot) return
+    if (section !== 'bots' || newBot || editingBot) {
+      // Bots is showing its editor, or was left: a carried Edit Bot's hold lets go.
+      botsAutoOpen.current.release()
+      return
+    }
+    // An Edit Bot carried across a switch opens its editor in this commit; the auto-open waits for it.
+    if (botsAutoOpen.current.blocks()) return
     const bots = orderedRoster ?? roster.bots
     if (!bots?.length) return
     // A bot whose Bot Chat has a window of its own stays there: opening it here would close that window.
@@ -4243,6 +4301,16 @@ function Shell({
     const same = (name: string | null) => here.find(b => b.name.toLowerCase() === name?.toLowerCase())
     openBot(same(lastBot.current) ?? [...here].sort((a, b) => (b.lastActive ?? 0) - (a.lastActive ?? 0))[0])
   }, [section, newBot, editingBot, orderedRoster, roster.bots, openBot, chatWindowIds])
+  // Share with a guest: the hosts whose plugin keeps guests, this dashboard's and each other combined one's
+  // (per-host, so a far bot's menu offers it only where its own host serves it).
+  const guestShareHosts = useMemo(
+    () =>
+      new Set([
+        ...(connected && roomInvites.capabilities.includes(GUESTS_CAPABILITY) && statusUrl ? [statusUrl] : []),
+        ...keptGuestHosts,
+      ]),
+    [connected, roomInvites.capabilities, statusUrl, keptGuestHosts]
+  )
   const botsHomeProps: Omit<ComponentProps<typeof BotsHome>, 'side'> = {
     // The group chat being started outlives the Bots list, which goes with its section (desktop#336).
     draft: botsDraft,
@@ -4264,8 +4332,8 @@ function Shell({
     onOpenRoom: showRoom,
     onCreateRoom: groupRooms.create,
     // Beside a chat or a group chat, Edit Bot and New Bot open on Bots, and closing goes back.
-    onEdit: connected ? editProfile : undefined,
-    onShareWithGuest: connected && roomInvites.capabilities.includes(GUESTS_CAPABILITY) ? bot => setGuestShare({ id: bot.name, name: bot.title }) : undefined,
+    onEdit: connected ? editBot : undefined,
+    shareWithGuest: connected ? { hosts: guestShareHosts, open: (bot, host) => setGuestShare({ id: bot.name, name: bot.title, host }) } : undefined,
     hidden: roster.hidden,
     onNewBot: connected ? newBotFromSide : undefined,
     onAction: connected ? botAction : undefined,
@@ -4525,7 +4593,7 @@ function Shell({
                   profile={chatProfile}
                   onProfile={pickProfile}
                   otherProfile={otherProfile}
-                  onEditProfile={connected ? editProfile : undefined}
+                  onEditProfile={connected ? editBot : undefined}
                   onMoveProfile={moveProfileTile}
                   profileTiles={profileTiles}
                   tileBadge={tileBadge}
@@ -5029,10 +5097,14 @@ function Shell({
         ) : null}
         {guestShare ? (
           <ShareWithGuestSheet
-            bots={(roster.bots ?? []).map(b => ({ id: b.name, name: b.title }))}
+            bots={
+              guestShare.host && guestShare.host !== statusUrl
+                ? otherBots.filter(o => o.host === guestShare.host).map(o => ({ id: o.bot.name, name: o.bot.title }))
+                : (roster.bots ?? []).map(b => ({ id: b.name, name: b.title }))
+            }
             bot={guestShare}
             owner={readLinkName() || null}
-            client={guestsClient(guestsHttp)}
+            client={guestsClient(guestShare.host && guestShare.host !== statusUrl ? dashboardHttp(guestShare.host) : guestsHttp)}
             onClose={() => setGuestShare(null)}
           />
         ) : null}
