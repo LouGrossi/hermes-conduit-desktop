@@ -11,9 +11,12 @@ const bodies: Record<string, unknown>[] = []
 let refuse = false
 let answerNo = false
 let gaEvents = false
+const chatReads: string[] = []
 vi.mock('../src/renderer/src/gateway', () => ({
   gateway: {
     http: async (method: string, path: string, body?: Record<string, unknown>) => {
+      if (path.startsWith('/api/sessions/search?')) return { results: [{ session_id: 'gpu', title: 'GPU' }] }
+      if (path.startsWith('/api/sessions/gpu/messages?')) chatReads.push(path)
       if (method === 'POST' && String(path).includes('/gpt-live/session')) {
         bodies.push(body ?? {})
         if (refuse) throw new Error('No network.')
@@ -153,6 +156,11 @@ const fail = (peer: Peer) =>
     peer.connectionState = 'failed'
     peer.onconnectionstatechange?.()
   })
+// The first reconnect runs on a zero-delay timer, not a microtask. Wait
+// for the next session before delivering speech or checking its refusal.
+const nextSession = async () => {
+  await act(async () => { await vi.waitFor(() => expect(bodies).toHaveLength(2), { interval: 5 }) })
+}
 const said = (channel: Channel) => channel.sent.map(text => JSON.stringify(JSON.parse(text)))
 
 const GptLiveCallRef: { current: unknown } = { current: null }
@@ -206,7 +214,7 @@ describe('a GPT-Live call that drops (issue 3874)', () => {
       const { root } = await startCall(text => asked.push(text))
       deliver(channels[0]!, { type: 'session.started' })
       fail(peers[0]!)
-      for (let i = 0; i < 6; i++) await settle()
+      await nextSession()
       deliver(channels[1]!, { type: 'session.started' })
       for (let i = 0; i < 6; i++) await settle()
       // GA delegations carry no text: the request is the user's own words, here the ones said meanwhile.
@@ -227,7 +235,7 @@ describe('a GPT-Live call that drops (issue 3874)', () => {
       const { host, root } = await startCall()
       deliver(channels[0]!, { type: 'session.started' })
       fail(peers[0]!)
-      for (let i = 0; i < 6; i++) await settle()
+      await nextSession()
       expect(FakeMediaRecorder.made).toBe(1)
       deliver(channels[1]!, { type: 'session.started' })
       for (let i = 0; i < 6; i++) await settle()
@@ -251,7 +259,7 @@ describe('a GPT-Live call that drops (issue 3874)', () => {
 
     fail(peers[0]!)
     expect(peers[0]!.closed).toBe(true)
-    for (let i = 0; i < 6; i++) await settle()
+    await nextSession()
     expect(host.textContent).toContain('Reconnecting')
     expect(bodies).toHaveLength(2)
     const history = JSON.stringify(bodies[1]!.history)
@@ -311,7 +319,7 @@ describe('a GPT-Live call that drops (issue 3874)', () => {
       const { root } = await startCall(text => asked.push(text))
       deliver(channels[0]!, { type: 'session.started' })
       fail(peers[0]!)
-      for (let i = 0; i < 6; i++) await settle()
+      await nextSession()
       // The new session starts while Hermes is still transcribing what was said during the drop.
       deliver(channels[1]!, { type: 'session.started' })
       for (let i = 0; i < 6; i++) await settle()
@@ -373,7 +381,7 @@ describe('a GPT-Live call that drops (issue 3874)', () => {
     // Hermes asks for an OK mid-reconnect: it waits for the new session, after the rejoin note.
     const request = { id: 'r1', method: 'approval', sessionId: 's1', params: { description: 'Delete the build folder' }, receivedAt: 1 }
     act(() => root.render(createElement(GptLiveCallRef.current as never, { ...props, requests: [request] })))
-    for (let i = 0; i < 6; i++) await settle()
+    await nextSession()
     expect(said(channels[1]!).join('\n')).not.toContain('Delete the build folder')
     deliver(channels[1]!, { type: 'session.started' })
     const sent = said(channels[1]!).join('\n')
@@ -411,7 +419,7 @@ describe('a GPT-Live call that drops (issue 3874)', () => {
     deliver(channels[0]!, { type: 'session.started' })
     answerNo = true
     fail(peers[0]!)
-    for (let i = 0; i < 20 && !host.textContent?.includes('GPT-Live is off on this host.'); i++) await settle()
+    await nextSession()
     expect(bodies).toHaveLength(2)
     expect(host.textContent).toContain('GPT-Live is off on this host.')
     act(() => root.unmount())
@@ -473,6 +481,97 @@ describe("GPT-Live's start window (issue 4487)", () => {
     expect(host.textContent).not.toContain("GPT-Live didn't start the conversation")
     await advance(200)
     expect(host.textContent).toContain("GPT-Live didn't start the conversation")
+    act(() => root.unmount())
+  })
+})
+
+describe('GPT-Live reservations across provider callbacks', () => {
+  const send = (id: string, text: string) =>
+    deliver(channels[0]!, { type: 'delegation.created', item: { id, type: 'delegation', target: 'client', content: [{ type: 'input_text', text }] } })
+  const final = (transcript: string) => deliver(channels[0]!, { type: 'turn.done', turn: { role: 'user', transcript } })
+
+  it('answers an uncorrelated early call on expiry without delegating later conversation', async () => {
+    vi.useFakeTimers()
+    const asked: string[] = []
+    const { root } = await startCall(text => asked.push(text))
+    const channel = channels[0]!
+    deliver(channel, { type: 'session.started' })
+    send('expired', 'Check the route')
+    final('Please pass the salt')
+    act(() => { vi.advanceTimersByTime(5100) })
+    expect(said(channel).filter(line => line.includes('No matching user input'))).toHaveLength(1)
+    expect(asked).toEqual([])
+    act(() => root.unmount())
+  })
+
+  it('uses only the actual user final for a paraphrased early handoff', async () => {
+    vi.useFakeTimers()
+    const asked: string[] = []
+    const { root } = await startCall(text => asked.push(text))
+    const channel = channels[0]!
+    deliver(channel, { type: 'session.started' })
+    deliver(channel, { type: 'input_audio_buffer.speech_started' })
+    send('paraphrase', 'Estimate travel time')
+    final('How long does it take to drive to Boston?')
+    await settle()
+    act(() => { vi.advanceTimersByTime(5100) })
+    expect(asked).toEqual(['How long does it take to drive to Boston?'])
+    expect(said(channel).some(line => line.includes('No matching user input'))).toBe(false)
+    act(() => root.unmount())
+  })
+
+  it('only lets one valid read continue a successful search without fresh speech', async () => {
+    chatReads.length = 0
+    const asked: string[] = []
+    const { root } = await startCall(text => asked.push(text))
+    deliver(channels[0]!, { type: 'session.started' })
+    final('Read my GPU chat')
+    send('search', 'Find chat: GPU')
+    await settle()
+    send('invalid', 'Read chat: 2')
+    send('search', 'Read chat: 1')
+    expect(chatReads).toHaveLength(0)
+    send('read', 'Read chat: 1')
+    expect(chatReads).toHaveLength(1)
+    send('replay', 'Read chat: 1')
+    send('job', 'New job: send this')
+    await settle()
+    expect(chatReads).toHaveLength(1)
+    expect(asked).toEqual([])
+    act(() => root.unmount())
+  })
+
+  it('uses a delayed matching final once even after assistant completion, not unrelated room talk', async () => {
+    const asked: string[] = []
+    const { root } = await startCall(text => asked.push(text))
+    deliver(channels[0]!, { type: 'session.started' })
+    send('early', 'Check the route')
+    deliver(channels[0]!, { type: 'turn.done', turn: { role: 'assistant', transcript: 'Okay.' } })
+    expect(asked).toEqual([])
+    deliver(channels[0]!, { type: 'input_audio_buffer.speech_started' })
+    final('Check the route.')
+    send('early', 'Check the route')
+    send('late', 'Check the route')
+    final('Please pass the salt')
+    await settle()
+    expect(asked).toHaveLength(1)
+    expect(asked[0]).toContain('Check the route.')
+    act(() => root.unmount())
+  })
+
+  it('reserves a textless GA handoff only for an already signalled utterance', async () => {
+    gaEvents = true
+    const asked: string[] = []
+    const { root } = await startCall(text => asked.push(text))
+    deliver(channels[0]!, { type: 'session.started' })
+    deliver(channels[0]!, { type: 'input_audio_buffer.speech_started' })
+    deliver(channels[0]!, { type: 'session.delegation.created', delegation: { id: 'early' } })
+    deliver(channels[0]!, { type: 'session.input_transcript.delta', delta: 'Check the route' })
+    expect(asked).toEqual([])
+    deliver(channels[0]!, { type: 'session.output_transcript.delta', delta: 'Okay.' })
+    await settle()
+    expect(asked).toHaveLength(1)
+    expect(asked[0]).toContain('Check the route')
     act(() => root.unmount())
   })
 })
