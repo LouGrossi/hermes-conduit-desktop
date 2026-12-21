@@ -11,6 +11,8 @@ import type { GuestBotRow, GuestChatEntry, GuestMessageRow, GuestOwner, GuestRev
 
 /** "Furina is taking a moment…" once a reply has said nothing for this long. */
 export const MOMENT_AFTER_MS = 4000
+/** Page rows use the owner's clock, turns this computer's: a copy this many seconds before a send still matches it. */
+export const PAGE_CLOCK_GRACE_S = 5
 /** A chat others post in is read again this often while it's open. */
 export const SHARED_REFRESH_MS = 30_000
 
@@ -171,23 +173,25 @@ export const resetGuestNote = () =>
 export const resetGuestFailed = () => t("Couldn't reset guest access. Try again.")
 
 /** A user message the page (or the rows kept from earlier pages) holds, with its time. */
-export interface GuestUserText { text: string; at: number }
+export interface GuestUserText { text: string; at: number; firstSeenAt?: number }
 
 /** The page rows this computer wrote: its own guest id, or a legacy row with no author. */
-export const ownUserTexts = (messages: readonly GuestMessageRow[], guestId: string | null): GuestUserText[] =>
+export const ownUserTexts = (messages: readonly (GuestMessageRow & { firstSeenAt?: number })[], guestId: string | null): GuestUserText[] =>
   messages.flatMap((message) => message.role === 'user' && (message.author == null
     || (message.author.kind === 'guest' && guestId !== null && message.author.id === guestId))
-    ? [{ text: message.text, at: message.at }] : [])
+    ? [{ text: message.text, at: message.at, firstSeenAt: message.firstSeenAt }] : [])
 
 /**
  * The turns a chat draws below its page, oldest first: every turn this computer sent to it, from
  * any window or from before a relaunch (a new chat: this bot's turns not yet named by an accept).
- * A finished turn whose message the page now holds is drawn from the page, once per copy of its words, and one
- * sent before the page's newest message is left to the page (main's and the page's clocks are both seconds);
+ * A finished turn whose message the page now holds (or that is older than the page) is left to the page and its
+ * copy consumed, once per copy of its words; one sent in the newest page's second stays drawn until the page
+ * holds a copy (main's and the page's clocks are both seconds);
  * a running, failed or lost one stays, with its notice and Retry, and its message isn't drawn twice.
- * A turn sent before the newest page also matches the rows kept from earlier pages (`retainedUserTexts`): a busy
- * chat's refresh can move its own message off the newest page. A turn matches only copies at or after it was
- * sent, so a later turn never takes an older page row and an old "Yes" never hides a new one.
+ * A turn sent no later than the newest page also matches retained rows: a busy chat's refresh can move its
+ * own message off the newest page. Allow `PAGE_CLOCK_GRACE_S` either way on the owner's clock, but never
+ * match a row already seen locally before this send. On a cold load, identical words first seen together
+ * have no such ordering evidence; their timestamps and copy counts are the best available match.
  */
 /** A turn the chat draws; `wordsOnPage`: the page already shows its message, so only the reply is drawn. */
 export type ChatTurnRow = GuestTurnRow & { wordsOnPage: boolean }
@@ -199,34 +203,51 @@ export function chatTurns(turns: Map<string, GuestTurnRow>, chat: string | null,
       : (row.chat === 'new' && row.bot === bot && !refusedTurn(row.snapshot.state)) || (newTurn !== null && row.snapshot.turn === newTurn)))
     .sort((a, b) => a.sentAt - b.sentAt)
   const collect = (copies: readonly GuestUserText[]) => {
-    const byText = new Map<string, number[]>()
+    const byText = new Map<string, GuestUserText[]>()
     for (const copy of copies) {
       const times = byText.get(copy.text)
-      if (times) times.push(copy.at)
-      else byText.set(copy.text, [copy.at])
+      if (times) times.push(copy)
+      else byText.set(copy.text, [copy])
     }
-    for (const times of byText.values()) times.sort((a, b) => a - b)
+    for (const times of byText.values()) times.sort((a, b) => a.at - b.at)
     return byText
   }
   const onPage = collect(pageUserTexts)
   const retained = collect(retainedUserTexts)
-  /** Takes the earliest copy of `text` at or after the turn was sent. */
-  const take = (copies: Map<string, number[]>, text: string, sentAt: number) => {
+  /** Takes the earliest copy of `text` within the clock grace on either side of when the turn was sent. */
+  const take = (copies: Map<string, GuestUserText[]>, text: string, sentAt: number, latest = sentAt + PAGE_CLOCK_GRACE_S) => {
     const times = copies.get(text)
-    const index = times?.findIndex((at) => at >= sentAt) ?? -1
+    const index = times?.findIndex(({ at, firstSeenAt }) => (firstSeenAt === undefined || sentAt <= firstSeenAt)
+      && at >= sentAt - PAGE_CLOCK_GRACE_S && at <= latest) ?? -1
     if (!times || index < 0) return false
     times.splice(index, 1)
     return true
   }
-  // An older turn's message is most likely in the retained rows; only if it isn't there does it match the page.
-  const takeOlder = (text: string, sentAt: number) => take(retained, text, sentAt) || take(onPage, text, sentAt)
+  // A refresh can leave an old done turn in the renderer after its page row has
+  // scrolled away. Reserve a newly read copy for the next identical send when
+  // the read could include it, even if the owner's clock trails the old send.
+  const nextSend = new Map<GuestTurnRow, number>()
+  const nextByText = new Map<string, number>()
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i]!
+    const next = nextByText.get(row.text)
+    if (next !== undefined) nextSend.set(row, next)
+    nextByText.set(row.text, row.sentAt)
+  }
   return rows.flatMap((row) => {
-    const older = row.sentAt < pageNewestAt
-    // Only a reply that finished is left to the page: a running, failed or lost one keeps its reply,
-    // notice and Retry, and draws its message only while the page doesn't hold it.
-    if (row.snapshot.state.kind !== 'done') return [{ ...row, wordsOnPage: older ? takeOlder(row.text, row.sentAt) : take(onPage, row.text, row.sentAt) }]
-    // Finished before the page's newest message: the page is its record (in a long chat, past the page's window).
-    if (older) return []
-    return take(onPage, row.text, row.sentAt) ? [] : [{ ...row, wordsOnPage: false }]
+    const { text, sentAt } = row
+    const done = row.snapshot.state.kind === 'done'
+    const next = nextSend.get(row)
+    const superseded = done && next !== undefined && onPage.get(text)?.some(copy =>
+      copy.firstSeenAt !== undefined && copy.firstSeenAt >= next && Math.abs(copy.at - next) <= PAGE_CLOCK_GRACE_S)
+    if (superseded) return []
+    // For a dropped done turn without observation metadata, never take a later
+    // send's row just because it falls inside the clock window.
+    const past = done && sentAt < pageNewestAt
+    const latest = past ? sentAt : sentAt + PAGE_CLOCK_GRACE_S
+    const matched = ((done || sentAt <= pageNewestAt) && take(retained, text, sentAt, latest))
+      || take(onPage, text, sentAt, latest)
+    if (done && (past || matched)) return []
+    return [{ ...row, wordsOnPage: matched }]
   })
 }

@@ -214,4 +214,101 @@ describe('guest copy', () => {
     // the old turn matches its newer page row, and the new turn never takes that older page row.
     expect(chatTurns(both, 'c_1', 'furina', texts(['Yes', 100]), 200, null, texts(['Yes', 50])).map((r) => r.wordsOnPage)).toEqual([true, false])
   })
+
+  it('matches a turn’s own page row when the owner’s clock runs a few seconds behind', () => {
+    const row = (turn: string, sentAt: number, state: GuestTurnRow['snapshot']['state']): GuestTurnRow =>
+      ({ chat: 'c_1', bot: 'furina', text: 'Hi', sentAt, retryOf: null, gone: false, snapshot: { ...snap(state), turn } })
+    const texts = (...copies: [string, number][]) => copies.map(([text, at]) => ({ text, at }))
+    const stuck = new Map([['t1', row('t1', 100, { kind: 'failed', code: 'turn_failed', tools: null })]])
+    // The page's copy of a stuck turn's message is 3 s behind the send: one copy, shown on the page only.
+    expect(chatTurns(stuck, 'c_1', 'furina', texts(['Hi', 97]), 200).map((r) => r.wordsOnPage)).toEqual([true])
+    // Rows kept from earlier pages come from the same owner clock.
+    expect(chatTurns(stuck, 'c_1', 'furina', texts(['Newer', 300]), 300, null, texts(['Hi', 97])).map((r) => r.wordsOnPage)).toEqual([true])
+    // Beyond the grace window a same-text copy is not this turn's row.
+    expect(chatTurns(stuck, 'c_1', 'furina', texts(['Hi', 94]), 200).map((r) => r.wordsOnPage)).toEqual([false])
+  })
+
+  it('leaves a finished turn sent in the newest page’s second to the page, even when its row is only retained', () => {
+    const done: GuestTurnRow = { chat: 'c_1', bot: 'furina', text: 'Hi', sentAt: 100, retryOf: null, gone: false,
+      snapshot: { ...snap({ kind: 'done', usage: {} }), turn: 't1' } }
+    const texts = (...copies: [string, number][]) => copies.map(([text, at]) => ({ text, at }))
+    // Another message at the same second is the newest on the page; this turn's row was pushed into retained rows.
+    expect(chatTurns(new Map([['t1', done]]), 'c_1', 'furina', texts(['Newer', 100]), 100, null, texts(['Hi', 100])).map((r) => r.snapshot.turn)).toEqual([])
+    // The page read raced the send and holds no copy yet: the done turn stays drawn until the refresh lands.
+    expect(chatTurns(new Map([['t1', done]]), 'c_1', 'furina', texts(['Newer', 100]), 100).map((r) => [r.snapshot.turn, r.wordsOnPage])).toEqual([['t1', false]])
+  })
+
+  it('a finished turn left to the page cannot lend its copy to a later send of the same words', () => {
+    const row = (turn: string, sentAt: number, state: GuestTurnRow['snapshot']['state']): GuestTurnRow =>
+      ({ chat: 'c_1', bot: 'furina', text: 'Yes', sentAt, retryOf: null, gone: false, snapshot: { ...snap(state), turn } })
+    const texts = (...copies: [string, number][]) => copies.map(([text, at]) => ({ text, at }))
+    const turns = new Map([
+      ['t_old', row('t_old', 100, { kind: 'done', usage: {} })],
+      ['t_new', row('t_new', 103, { kind: 'arriving' })],
+    ])
+    // A retry-style send 3 s after the old done turn is within the grace window of the old page row at 100,
+    // but that row is already the old turn's copy: the new turn's words stay drawn in its bubble.
+    expect(chatTurns(turns, 'c_1', 'furina', texts(['Yes', 100], ['Newer', 300]), 300)
+      .filter((r) => r.snapshot.turn === 't_new').map((r) => r.wordsOnPage)).toEqual([false])
+  })
+
+  it('an old done turn never takes a much newer turn’s page row for its own copy', () => {
+    const row = (turn: string, sentAt: number, state: GuestTurnRow['snapshot']['state']): GuestTurnRow =>
+      ({ chat: 'c_1', bot: 'furina', text: 'ok', sentAt, retryOf: null, gone: false, snapshot: { ...snap(state), turn } })
+    const texts = (...copies: [string, number][]) => copies.map(([text, at]) => ({ text, at }))
+    // The old done turn's own message sits on an unloaded older page; the newest page holds only the newer 'ok' at 500.
+    const arriving = new Map([
+      ['t_old', row('t_old', 100, { kind: 'done', usage: {} })],
+      ['t_new', row('t_new', 503, { kind: 'arriving' })],
+    ])
+    expect(chatTurns(arriving, 'c_1', 'furina', texts(['ok', 500]), 500)
+      .filter((r) => r.snapshot.turn === 't_new').map((r) => r.wordsOnPage)).toEqual([true])
+    const done = new Map([
+      ['t_old', row('t_old', 100, { kind: 'done', usage: {} })],
+      ['t_new', row('t_new', 501, { kind: 'done', usage: {} })],
+    ])
+    // The newer finished turn is still left to the page instead of being drawn a second time beside its row.
+    expect(chatTurns(done, 'c_1', 'furina', texts(['ok', 500]), 500).map((r) => r.snapshot.turn)).toEqual([])
+  })
+
+  it('reserves the newest copy for a later send when the owner clock trails an older finished turn', () => {
+    for (const sentAt of [100, 100.2]) {
+      const turns = new Map([
+        ['first', { chat: 'c_1', bot: 'furina', text: 'Yes', sentAt, retryOf: null, gone: false,
+          snapshot: { ...snap({ kind: 'done', usage: {} }), turn: 'first' } }],
+        ['next', { chat: 'c_1', bot: 'furina', text: 'Yes', sentAt: 103, retryOf: null, gone: false,
+          snapshot: { ...snap({ kind: 'arriving' }), turn: 'next' } }],
+      ])
+      const page = [{ text: 'Yes', at: 100, firstSeenAt: 103.2 }]
+      for (const retained of [[], [{ text: 'Yes', at: 97, firstSeenAt: 101 }]]) {
+        expect(chatTurns(turns, 'c_1', 'furina', page, 100, null, retained)
+          .map(r => [r.snapshot.turn, r.wordsOnPage])).toEqual([['next', true]])
+      }
+    }
+  })
+
+  it('does not lend a finished turn’s already visible row when the owner clock is ahead', () => {
+    const turns = new Map([
+      ['first', { chat: 'c_1', bot: 'furina', text: 'Yes', sentAt: 100, retryOf: null, gone: false,
+        snapshot: { ...snap({ kind: 'done', usage: {} }), turn: 'first' } }],
+      ['next', { chat: 'c_1', bot: 'furina', text: 'Yes', sentAt: 104, retryOf: null, gone: false,
+        snapshot: { ...snap({ kind: 'arriving' }), turn: 'next' } }],
+    ])
+    const seen = [{ text: 'Yes', at: 102, firstSeenAt: 101 }]
+    expect(chatTurns(turns, 'c_1', 'furina', seen, 102).map(r => r.wordsOnPage)).toEqual([false])
+    expect(chatTurns(turns, 'c_1', 'furina', [], 110, null, seen).map(r => r.wordsOnPage)).toEqual([false])
+  })
+
+  it('a dropped old done turn does not consume a later turn’s page row within the grace window', () => {
+    const row = (turn: string, sentAt: number, state: GuestTurnRow['snapshot']['state']): GuestTurnRow =>
+      ({ chat: 'c_1', bot: 'furina', text: 'Yes', sentAt, retryOf: null, gone: false, snapshot: { ...snap(state), turn } })
+    const texts = (...copies: [string, number][]) => copies.map(([text, at]) => ({ text, at }))
+    const turns = new Map([
+      ['t_old', row('t_old', 100, { kind: 'done', usage: {} })],
+      ['t_new', row('t_new', 103, { kind: 'arriving' })],
+    ])
+    // The page's 'Yes' at 103 is the newest row and t_new's own; the old done turn's row is on an unloaded page.
+    expect(chatTurns(turns, 'c_1', 'furina', texts(['Yes', 103]), 103)
+      .filter((r) => r.snapshot.turn === 't_new').map((r) => r.wordsOnPage)).toEqual([true])
+  })
 })

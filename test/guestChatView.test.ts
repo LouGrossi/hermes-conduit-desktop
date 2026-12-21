@@ -107,6 +107,77 @@ describe('guest chat', () => {
     } finally { unmount(); page.mockRestore() }
   })
 
+  it('does not borrow rows from a read started before the send or from its earlier history', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(100_000)
+    const row = { id: 2, role: 'user', text: 'Yes', at: 103, author: null, truncated: false }
+    const answer = { ok: true as const, value: { messages: [row], more: true } }
+    let finish!: (page: typeof answer) => void
+    const page = vi.spyOn(window.conduit.guest, 'page')
+      .mockImplementationOnce(() => new Promise<typeof answer>(resolve => { finish = resolve }))
+      .mockResolvedValueOnce({ ok: true, value: { messages: [{ ...row, id: 1 }], more: false } })
+    const { host, unmount } = await mount('c_clock_flight')
+    try {
+      clock.mockReturnValue(103_000)
+      const snapshot = { turn: 't_clock_flight', text: '', tools: [], prompts: [], openPrompt: null, lastContiguous: 0, state: { kind: 'arriving' } }
+      await act(async () => turnListeners.forEach(l => l({ owner: 'i_eric', chat: 'c_clock_flight', bot: 'furina', text: 'Yes', sentAt: 103, retryOf: null, gone: false, snapshot })))
+      await act(async () => finish(answer))
+      expect(host.textContent?.match(/Yes/g)).toHaveLength(2)
+      await act(async () => host.querySelector<HTMLButtonElement>('button.link-button')!.click())
+      expect(host.textContent?.match(/Yes/g)).toHaveLength(3)
+    } finally { unmount(); page.mockRestore(); clock.mockRestore() }
+  })
+
+  it('does not lend a row already on screen to a later identical send within clock grace', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(100_000)
+    const old = { id: 1, role: 'user', text: 'Yes', at: 100, author: null, truncated: false }
+    const page = vi.spyOn(window.conduit.guest, 'page')
+      .mockResolvedValueOnce({ ok: true, value: { messages: [old], more: false } })
+      .mockResolvedValueOnce({ ok: true, value: { messages: [old], more: false } })
+      .mockResolvedValueOnce({ ok: true, value: { messages: [old, { ...old, id: 2 }], more: false } })
+    const timer = vi.spyOn(globalThis, 'setInterval')
+    const { host, unmount } = await mount('c_clock_repeat', undefined, true)
+    try {
+      const tick = timer.mock.calls.find(call => call[1] === 30_000)![0] as () => void
+      clock.mockReturnValue(103_000)
+      const snapshot = { turn: 't_clock_repeat', text: '', tools: [], prompts: [], openPrompt: null, lastContiguous: 0, state: { kind: 'arriving' } }
+      await act(async () => turnListeners.forEach(l => l({ owner: 'i_eric', chat: 'c_clock_repeat', bot: 'furina', text: 'Yes', sentAt: 103, retryOf: null, gone: false, snapshot })))
+      expect(host.textContent?.match(/Yes/g)).toHaveLength(2)
+      // Re-reading the old row cannot make it the new send. A distinct row with
+      // the same owner timestamp can match, even if the owner's clock lags.
+      for (const count of [2, 3]) {
+        await act(async () => { tick() })
+        await settle()
+        expect(page).toHaveBeenCalledTimes(count)
+        expect(host.textContent?.match(/Yes/g)).toHaveLength(2)
+      }
+    } finally { unmount(); page.mockRestore(); timer.mockRestore(); clock.mockRestore() }
+  })
+
+  it('a page read already in flight when a turn is sent cannot lend its pre-send row to that send', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(100_000)
+    const answer = (rows: { id: number; text: string; at: number }[]) => ({ ok: true as const, value: { more: false, messages: rows.map(({ id, text, at }) => ({ id, role: 'user' as const, text, at, author: null, truncated: false })) } })
+    let finish!: (page: ReturnType<typeof answer>) => void
+    const page = vi.spyOn(window.conduit.guest, 'page')
+      .mockResolvedValueOnce(answer([]))
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    const timer = vi.spyOn(globalThis, 'setInterval')
+    const { host, unmount } = await mount('c_inflight', undefined, true)
+    try {
+      const tick = timer.mock.calls.find(call => call[1] === 30_000)![0] as () => void
+      // The shared refresh is asked for at 100, before the send, but answers after it.
+      await act(async () => { tick() })
+      clock.mockReturnValue(103_000)
+      const snapshot = { turn: 't_inflight', text: '', tools: [], prompts: [], openPrompt: null, lastContiguous: 0, state: { kind: 'arriving' } }
+      await act(async () => turnListeners.forEach(l => l({ owner: 'i_eric', chat: 'c_inflight', bot: 'furina', text: 'Yes', sentAt: 103, retryOf: null, gone: false, snapshot })))
+      clock.mockReturnValue(104_000)
+      const old = { id: 2, text: 'Yes', at: 102 }
+      await act(async () => finish(answer([old])))
+      await settle()
+      // Its row was already there before the send: it stays an old row, and the new send draws its own words.
+      expect(host.textContent?.match(/Yes/g)).toHaveLength(2)
+    } finally { unmount(); page.mockRestore(); timer.mockRestore(); clock.mockRestore() }
+  })
+
   it('does not hide a new turn whose words match retained history', async () => {
     const row = { id: 2, role: 'user', text: 'Recent', at: 2, author: null, truncated: false }
     const page = vi.spyOn(window.conduit.guest, 'page')

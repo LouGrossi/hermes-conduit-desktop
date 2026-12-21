@@ -21,17 +21,25 @@ import { Markdown, StreamingMarkdown } from '../Markdown'
 import { Icon } from '../icons'
 
 
+type SeenMessage = GuestMessageRow & { firstSeenAt: number }
+
 interface History {
   /** Only the newest read can account for a newly sent turn. */
-  newest: GuestMessageRow[]
-  messages: GuestMessageRow[]
+  newest: SeenMessage[]
+  messages: SeenMessage[]
   /** A page can be as short as one large message. Keep a cursor at every unfilled gap. */
   earlier: Set<number>
 }
 
-function mergePage(previous: History, page: GuestPageRows, before?: number): History {
+function mergePage(previous: History, page: GuestPageRows, receivedAt: number, before?: number): History {
   if (before !== undefined && !previous.earlier.has(before)) return previous
-  const incoming = page.messages.filter((row) => before === undefined || row.id < before)
+  // The owner dates messages, but this local observation and sentAt share a clock.
+  // Re-reading a row cannot turn it into a copy of a later identical send.
+  const seen = new Map(previous.messages.map(row => [row.id, row.firstSeenAt]))
+  // Earlier rows existed by the time we requested their cursor, even if read later.
+  const knownBy = before === undefined ? receivedAt : seen.get(before) ?? receivedAt
+  const incoming = page.messages.filter(row => before === undefined || row.id < before)
+    .map(row => ({ ...row, firstSeenAt: seen.get(row.id) ?? knownBy }))
   const first = incoming[0]?.id
   if (page.more && first === undefined) return previous
 
@@ -125,10 +133,13 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
       do {
         active.refresh = false
         const cursor = before
+        // When this read was asked for, not when it answered: a read already in
+        // flight when a turn is sent holds rows that were there before that send.
+        const askedAt = Date.now() / 1000
         const page = await api.page(inbox, chat, cursor)
         if (flight.current !== active) return
         if (page.ok) {
-          setPage((previous) => mergePage(previous, page.value, cursor))
+          setPage((previous) => mergePage(previous, page.value, askedAt, cursor))
         } else {
           take(page.code)
           if (page.code === 'revoked' || page.code === 'not_yours') return
