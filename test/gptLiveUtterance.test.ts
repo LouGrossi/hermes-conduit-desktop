@@ -117,7 +117,28 @@ describe('GPT-Live utterance reservations', () => {
     expect(directedJobChange('Also ask for a quiet table', 'job-2', true)).toBe(true)
     expect(directedJobChange('Add parking', 'job-2', true)).toBe(true)
     expect(directedJobChange('And parking too.', 'job-2', true)).toBe(true)
+    expect(directedJobChange('And include parking too.', 'job-2', true)).toBe(true)
     expect(directedJobChange('And stop it too.', 'job-2', true)).toBe(false)
     expect(directedJobChange('And cancel it too.', 'job-2', true)).toBe(false)
+    // Rescheduling verbs in "and … too" are corrections, never additive steers (#2250).
+    expect(directedJobChange('And move it to Friday too.', 'job-2', true)).toBe(false)
+    expect(directedJobChange('And set it for eight too.', 'job-2', true)).toBe(false)
+    expect(directedJobChange('And delay it by an hour too.', 'job-2', true)).toBe(false)
+    expect(directedJobChange('And move it to Friday too.', 'job-2', false)).toBe(true)
+    expect(directedJobChange('And set it for eight too.', 'job-2', false)).toBe(true)
+    expect(directedJobChange('And delay it by an hour too.', 'job-2', false)).toBe(true)
+    expect(directedJobChange('And set the job for eight too.', 'job-2', false)).toBe(true)
+    expect(directedJobChange('And make it for eight too.', 'job-2', true)).toBe(false)
+    expect(directedJobChange('And make it for eight too.', 'job-2', false)).toBe(true)
+    // A rescheduling verb without a job object is withheld, not a redirect (review leftover).
+    for (const words of ['And bring wine too.', 'And book flights too.', 'And schedule a follow-up too.', "And it's set for eight too."]) {
+      expect(directedJobChange(words, 'job-2', true)).toBe(false)
+      expect(directedJobChange(words, 'job-2', false)).toBe(false)
+    }
+    expect(directedJobChange('And include parking too.', 'job-2', false)).toBe(false)
+    expect(directedJobChange('And cancel it too.', 'job-2', false)).toBe(true)
+    // Model-only changes stay refused without the user's own directed words.
+    expect(directedJobChange('Can you pass the salt?', 'job-2', true)).toBe(false)
+    expect(directedJobChange('Can you pass the salt?', 'job-2', false)).toBe(false)
   })
 })

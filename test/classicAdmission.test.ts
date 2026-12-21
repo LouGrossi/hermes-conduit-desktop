@@ -133,8 +133,13 @@ it('drops a final that arrives after manual hang-up', async () => {
 })
 
 it('rejects fragments, questions, quotes, reported speech and negation', () => {
-  for (const text of ['Ouais, c’est bon, tu peux raccro', 'hang up...', 'end the call?', '“hang up”', '« tu peux raccrocher »',
+  for (const text of ['Ouais, c’est bon, tu peux raccro', 'hang up...', 'hang up..', 'hang up…', 'hang up!.', 'end the call?', '“hang up”', '« tu peux raccrocher »',
     'he said hang up', 'don’t hang up', 'ne raccroche pas', 'End call: goodbye', 'hang up and call me']) {
     expect(isClassicEndCommand(text)).toBe(false)
   }
+})
+
+it('accepts emphatic trailing punctuation and a period before it only', () => {
+  for (const text of ['Hang up!', 'Hang up!!!', 'Hang up.!']) expect(isClassicEndCommand(text)).toBe(true)
+  expect(isClassicEndCommand('Hang up!.')).toBe(false)
 })
