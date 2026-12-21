@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { pageColor, pagePrelude, themedPageUrl, withPrelude, type PageTheme } from '../src/shared/pageTheme'
+import { pageColor, pagePrelude, scanTags, themedPageUrl, withPrelude, type PageTheme } from '../src/shared/pageTheme'
 
 let serve: ((request: { url: string }) => Response) | null = null
 vi.mock('electron', () => ({ protocol: { handle: (_scheme: string, handler: typeof serve) => (serve = handler) } }))
@@ -167,6 +167,75 @@ describe('the look a drawn page is told, after the phone', () => {
     expect(withPrelude('<!doctype html><template><plaintext>x</template><html><head></head><body>y</body></html>', 'P')).toBe(
       '<!doctype html>P<template><plaintext>x</template><html><head></head><body>y</body></html>'
     )
+  })
+
+  it('closes template content and implied HTML ancestors where the parser does (issue #2256)', () => {
+    const tail = '<html><head></head><body>x</body></html>'
+    for (const sample of [
+      // </template> closes the SVG and integration points opened inside its content, so the head after it is found
+      '<template><svg><foreignObject><div>x</template>',
+      '<template><template><svg><foreignObject><div>x</template></template>',
+      // an end tag of an HTML element opened inside a template still breaks out of that template's SVG
+      '<template><span><svg></span><script>var s = "<head></body>";</script></template>',
+      // an end tag inside the template does not close an HTML element of the outer document, so the CDATA
+      // (with its fake </template> and <head>) stays text
+      '<div><template><svg></div><![CDATA[y > </template><html><head>]]></svg></template></div>',
+      // the implied closes also run inside a template, so its CDATA keeps its fake </template> and <head> as text
+      '<template><svg><foreignObject><p><div></div><![CDATA[y > </template><html><head>]]></foreignObject></svg></template>',
+      // an HTML element still open inside a template makes the CDATA a bogus comment, so its </template> closes it
+      '<template><svg><foreignObject><div><![CDATA[y > </template>]]></div></foreignObject></svg>',
+      // an end tag inside a template cannot close an HTML element of the outer document; a later </span> in SVG
+      // still breaks out, so the script after it is raw text and its <head> is no tag
+      '<span><template></span></template><svg></span><script>var s = "<head></body>";</script>',
+      // a block start implicitly closes an open <p>, so the CDATA after the closed div is text and its <head> fake
+      '<svg><foreignObject><p><div></div><![CDATA[y > </foreignObject></svg><head>]]></foreignObject></svg>',
+      // a foreign ancestor closed while the template is open leaves the stack shallower than the frame's entry
+      // depth; the later </template> must not extend the nesting stack into holes the next tag scan crashes on
+      '<svg><foreignObject><template></svg></template>',
+      '<svg><foreignObject><template></foreignObject></template>',
+      // a list item and a term close their predecessor and an open <p> the same way
+      '<svg><foreignObject><p><li></li><![CDATA[y > </foreignObject></svg><head>]]></li></foreignObject></svg>',
+      '<svg><foreignObject><p><dt></dt><div></div><![CDATA[y > </foreignObject></svg><head>]]></dt></foreignObject></svg>',
+      '<svg><foreignObject><p><dd></dd><div></div><![CDATA[y > </foreignObject></svg><head>]]></dd></foreignObject></svg>',
+      '<svg><foreignObject><dd><dd></dd><![CDATA[y > </foreignObject></svg><head>]]></dd></foreignObject></svg>',
+      '<svg><foreignObject><li><li></li><![CDATA[y > </foreignObject></svg><head>]]></li></foreignObject></svg>'
+    ]) {
+      expect(withPrelude(`<!doctype html>${sample}${tail}`, 'P')).toBe(`<!doctype html>${sample}<html><head>P</head><body>x</body></html>`)
+    }
+  })
+
+  it('does not leak template-local elements when a foreign ancestor closes below the saved floor', () => {
+    for (const prefix of ['', '<!doctype html>']) {
+      for (const count of [1, 2]) {
+        const sample = `${prefix}<svg><foreignObject><div>${'<template>'.repeat(count)}</svg><span></span>${'</template>'.repeat(count)}<svg></span><![CDATA[x > <head>]]></svg><html><head>`
+        expect(withPrelude(sample, 'P')).toBe(sample + 'P')
+      }
+    }
+  })
+
+  it('keeps a paragraph open across a table without a doctype, so a script string stays text', () => {
+    const sample = '<svg><foreignObject><p><table></table><![CDATA[x ><script>var s = "]]></foreignObject></svg><head>";</script></foreignObject></svg><html><head></head><body>x</body></html>'
+    expect(withPrelude(sample, 'P')).toBe(sample.replace('</head>', 'P</head>'))
+    const standard = '<!--before--><!doctype html>' + sample
+    expect(withPrelude(standard, 'P')).toBe(standard.replace('</head>', 'P</head>'))
+    const block = standard.replace('<table></table>', '<div></div>')
+    expect(withPrelude(block, 'P')).toBe(block.replace('</head>', 'P</head>'))
+  })
+
+  it('handles deep blocks both without a paragraph and with one beyond a button boundary', () => {
+    const blocks = '<div>'.repeat(40000)
+    for (const prefix of ['', '<p><button>']) {
+      const page = `<template>${prefix}${blocks}</template><html><head>`
+      expect(scanTags(page).head).toBe(page.length)
+    }
+  })
+
+  it('stops the implied list walk at a special <search>, so its <dd> stays open like the parser’s (issue #2256)', () => {
+    const sample = '<svg><foreignObject><dd><search><dd></dd><![CDATA[y > </foreignObject></svg><head>]]></dd></foreignObject></svg>'
+    const html = `<!doctype html>${sample}<html><head></head><body>x</body></html>`
+    // the first <dd> survives <search> as the parser's special category says, so the CDATA is a bogus comment
+    // (its <head> is a real tag the scanner finds) instead of text that would hide the document's own head
+    expect(scanTags(html).head).toBe(html.indexOf('<head>') + 6)
   })
 
   it('is added when the page is served with a look, and the address without one serves it as it was', async () => {
