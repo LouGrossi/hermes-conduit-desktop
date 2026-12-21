@@ -371,10 +371,12 @@ export interface ConduitApi {
   /** Crash and freeze reports kept on this computer, and those Conduit still asks about. */
   /** The wake phrase: its offline model and the listener (hidden window, on this computer only). */
   wake: {
+    guestListen(id: string, action: 'listen' | 'mute' | 'end'): void
+    onGuestHeard(listener: (event: { id: string; text?: string; ready?: boolean }) => void): () => void
     models(): Promise<WakeModelsState>
     /** WakeModelsState's `copy`, without reading Vosk's list: asked when Conduit opens, to delete the copies an earlier version left. */
     modelCopy(): Promise<string | null>
-    download(lang: string): Promise<void>
+    download(lang: string): Promise<'installed' | 'failed' | 'busy'>
     cancelDownload(): void
     remove(): Promise<void>
     onModels(listener: (state: WakeModelsState) => void): () => void
@@ -1024,6 +1026,10 @@ export const IPC = {
   guestJoin: 'conduit:guest-join',
   guestResetUnreadable: 'conduit:guest-reset-unreadable',
   guestTurns: 'conduit:guest-turns',
+  guestClassicGrant: 'conduit:guest-classic-grant',
+  guestClassicSend: 'conduit:guest-classic-send',
+  guestListen: 'conduit:guest-listen',
+  guestHeard: 'conduit:guest-heard',
   guestBots: 'conduit:guest-bots',
   guestChats: 'conduit:guest-chats',
   guestPage: 'conduit:guest-page',
