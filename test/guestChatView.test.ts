@@ -178,7 +178,127 @@ describe('guest chat', () => {
     } finally { unmount(); page.mockRestore(); timer.mockRestore(); clock.mockRestore() }
   })
 
+  it('keeps the read-start bound when a read asked before the send answers with the send’s own row', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(100_000)
+    const answer = (rows: { id: number; text: string; at: number }[]) => ({ ok: true as const, value: { more: false, messages: rows.map(({ id, text, at }) => ({ id, role: 'user' as const, text, at, author: null, truncated: false })) } })
+    let finish!: (page: ReturnType<typeof answer>) => void
+    const page = vi.spyOn(window.conduit.guest, 'page')
+      .mockResolvedValueOnce(answer([]))
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    const timer = vi.spyOn(globalThis, 'setInterval')
+    const { host, unmount } = await mount('c_inflight_own', undefined, true)
+    try {
+      const tick = timer.mock.calls.find(call => call[1] === 30_000)![0] as () => void
+      // the refresh is asked for at 100, before the send, but its answer holds the send's own row
+      await act(async () => { tick() })
+      clock.mockReturnValue(103_000)
+      const snapshot = { turn: 't_inflight_own', text: '', tools: [], prompts: [], openPrompt: null, lastContiguous: 0, state: { kind: 'arriving' } }
+      await act(async () => turnListeners.forEach(l => l({ owner: 'i_eric', chat: 'c_inflight_own', bot: 'furina', text: 'Yes', sentAt: 103, retryOf: null, gone: false, snapshot })))
+      clock.mockReturnValue(104_000)
+      await act(async () => finish(answer([{ id: 2, text: 'Yes', at: 100 }])))
+      await settle()
+      // ambiguous without wire IDs: the pre-send read stamps the row pre-send, so the conservative bound keeps the turn drawn
+      expect(host.textContent?.match(/Yes/g)).toHaveLength(2)
+    } finally { unmount(); page.mockRestore(); timer.mockRestore(); clock.mockRestore() }
+  })
+
+  it.each(['distinct row', 'exact reply', 'complete exchange'])('requires evidence after a read spans a send: %s', async evidence => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(100_000)
+    const row = { id: 1, role: 'user', text: 'Yes', at: 103, author: null, truncated: false }
+    const answer = { ok: true as const, value: { messages: [row], more: false } }
+    let finish!: (page: typeof answer) => void
+    const page = vi.spyOn(window.conduit.guest, 'page').mockResolvedValue(answer)
+      .mockImplementationOnce(() => new Promise<typeof answer>(resolve => { finish = resolve }))
+    const timer = vi.spyOn(globalThis, 'setInterval')
+    const chat = `c_span_${evidence}`
+    const { host, unmount } = await mount(chat, undefined, true)
+    try {
+      const tick = timer.mock.calls.find(call => call[1] === 30_000)![0] as () => void
+      const send = (done = false) => turnListeners.forEach(l => l({ owner: 'i_eric', chat, bot: 'furina', text: 'Yes', sentAt: 103.2, retryOf: null, gone: false,
+        snapshot: { turn: chat, text: done ? 'Saved reply' : '', tools: [], prompts: [], openPrompt: null, lastContiguous: 0,
+          state: done ? { kind: 'done', usage: {} } : { kind: 'arriving' } } }))
+      clock.mockReturnValue(103_500)
+      await act(async () => send())
+      if (evidence === 'complete exchange') {
+        answer.value.messages.push({ ...row, role: 'assistant', text: 'Saved reply', id: 2, at: 104 })
+        await act(async () => send(true))
+        clock.mockReturnValue(104_000)
+        await act(async () => finish(answer))
+        // The close queued a fresh read. An exact answer first received with
+        // this question is affirmative evidence, not just a timestamp match.
+        expect(page).toHaveBeenCalledTimes(2)
+        expect(host.textContent?.match(/Yes/g)).toHaveLength(1)
+        expect(host.textContent?.match(/Saved reply/g)).toHaveLength(1)
+        return
+      }
+      await act(async () => finish(answer))
+      expect(host.textContent?.match(/Yes/g)).toHaveLength(2)
+      clock.mockReturnValue(104_000)
+      await act(async () => tick())
+      // The owner may be two seconds ahead: a reread of the same id is not proof.
+      expect(host.textContent?.match(/Yes/g)).toHaveLength(2)
+      if (evidence === 'distinct row') {
+        page.mockResolvedValueOnce({ ok: true, value: { messages: [row, { ...row, id: 2, at: 105 }], more: false } })
+        await act(async () => tick())
+        expect(host.textContent?.match(/Yes/g)).toHaveLength(2)
+      } else {
+        page.mockResolvedValueOnce({ ok: true, value: { messages: [row, { ...row, role: 'assistant', text: 'Saved reply', id: 2, at: 104 }], more: false } })
+        await act(async () => send(true))
+        expect(host.textContent?.match(/Yes/g)).toHaveLength(1)
+        expect(host.textContent?.match(/Saved reply/g)).toHaveLength(1)
+      }
+      expect(page).toHaveBeenCalledTimes(3)
+    } finally { unmount(); page.mockRestore(); timer.mockRestore(); clock.mockRestore() }
+  })
+
+  it('keeps a finished reply through interleaving, bounds rereads and retires the exact reply once', async () => {
+    const own = { id: 1, role: 'user', text: 'Yes', at: 97, author: null, truncated: false }
+    const another = { ...own, id: 2, text: 'Other', at: 98 }
+    const later = { ...own, id: 3, role: 'assistant', text: 'Later reply', at: 99 }
+    const page = vi.spyOn(window.conduit.guest, 'page').mockResolvedValueOnce({ ok: true, value: { messages: [], more: false } })
+      .mockResolvedValue({ ok: true, value: { messages: [own, another, later], more: false } })
+    const timer = vi.spyOn(globalThis, 'setInterval')
+    const { host, unmount } = await mount('c_kept', undefined, true)
+    try {
+      const tick = (ms: number) => (timer.mock.calls.filter(call => call[1] === ms).at(-1)![0] as () => void)()
+      const snapshot = { turn: 't_kept', text: 'Saved reply', tools: [], prompts: [], openPrompt: null, lastContiguous: 0, state: { kind: 'done', usage: {} } }
+      await act(async () => turnListeners.forEach(l => l({ owner: 'i_eric', chat: 'c_kept', bot: 'furina', text: 'Yes', sentAt: 100, retryOf: null, gone: false, snapshot })))
+      expect(host.textContent).toContain('Saved reply')
+      expect(host.textContent).toContain('Later reply')
+      expect(host.textContent?.match(/Yes/g)).toHaveLength(1)
+      for (let i = 0; i < 8; i++) await act(async () => tick(1000))
+      expect(page).toHaveBeenCalledTimes(7)
+      page.mockResolvedValue({ ok: true, value: { messages: [own, another, later, { ...later, id: 4, text: 'Saved reply' }], more: false } })
+      await act(async () => tick(30_000))
+      expect(host.textContent?.match(/Saved reply/g)).toHaveLength(1)
+    } finally { unmount(); page.mockRestore(); timer.mockRestore() }
+  })
+
+  it('matches a send’s own row when the read that returns it was asked after the send', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(100_000)
+    const answer = (rows: { id: number; text: string; at: number }[]) => ({ ok: true as const, value: { more: false, messages: rows.map(({ id, text, at }) => ({ id, role: 'user' as const, text, at, author: null, truncated: false })) } })
+    const page = vi.spyOn(window.conduit.guest, 'page')
+      .mockResolvedValueOnce(answer([]))
+      .mockResolvedValueOnce(answer([{ id: 2, text: 'Yes', at: 100 }]))
+    const timer = vi.spyOn(globalThis, 'setInterval')
+    const { host, unmount } = await mount('c_after_send', undefined, true)
+    try {
+      const tick = timer.mock.calls.find(call => call[1] === 30_000)![0] as () => void
+      clock.mockReturnValue(103_000)
+      const snapshot = { turn: 't_after_send', text: '', tools: [], prompts: [], openPrompt: null, lastContiguous: 0, state: { kind: 'arriving' } }
+      await act(async () => turnListeners.forEach(l => l({ owner: 'i_eric', chat: 'c_after_send', bot: 'furina', text: 'Yes', sentAt: 103, retryOf: null, gone: false, snapshot })))
+      expect(host.textContent?.match(/Yes/g)).toHaveLength(1)
+      clock.mockReturnValue(104_000)
+      await act(async () => { tick() })
+      await settle()
+      // asked after the send: the owner-clock-behind row is the send's own, so its words stay on the row alone
+      expect(host.textContent?.match(/Yes/g)).toHaveLength(1)
+    } finally { unmount(); page.mockRestore(); timer.mockRestore(); clock.mockRestore() }
+  })
+
   it('does not hide a new turn whose words match retained history', async () => {
+    // The owner and local send in this fixture use seconds 2 and 3, not today's wall clock.
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(2000)
     const row = { id: 2, role: 'user', text: 'Recent', at: 2, author: null, truncated: false }
     const page = vi.spyOn(window.conduit.guest, 'page')
       .mockResolvedValueOnce({ ok: true, value: { messages: [row], more: true } })
@@ -186,10 +306,11 @@ describe('guest chat', () => {
     const { host, unmount } = await mount('c_repeat')
     try {
       await act(async () => host.querySelector<HTMLButtonElement>('button.link-button')!.click())
+      clock.mockReturnValue(3000)
       const snapshot = { turn: 't_repeat', text: '', tools: [], prompts: [], openPrompt: null, lastContiguous: 0, state: { kind: 'arriving' } }
       await act(async () => turnListeners.forEach((l) => l({ owner: 'i_eric', chat: 'c_repeat', bot: 'furina', text: 'Yes', sentAt: 3, retryOf: null, gone: false, snapshot })))
       expect(host.textContent?.match(/Yes/g)).toHaveLength(2)
-    } finally { unmount(); page.mockRestore() }
+    } finally { unmount(); page.mockRestore(); clock.mockRestore() }
   })
 
   it("another guest's retained words do not stand in for this computer's stuck turn", async () => {

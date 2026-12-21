@@ -188,7 +188,7 @@ describe('guest copy', () => {
       { id: 4, role: 'user', text: 'Legacy', at: 70, author: null, truncated: false },
       { id: 5, role: 'assistant', text: 'Yes', at: 80, author: null, truncated: false },
     ]
-    expect(ownUserTexts(messages, 'g_mei')).toEqual([{ text: 'Yes', at: 60 }, { text: 'Legacy', at: 70 }])
+    expect(ownUserTexts(messages, 'g_mei')).toEqual([{ id: 3, text: 'Yes', at: 60 }, { id: 4, text: 'Legacy', at: 70 }])
     // Only another guest's retained "Yes" is on the page: it can't stand in for this computer's stuck turn.
     const turn = { chat: 'c_1', bot: 'furina', text: 'Yes', sentAt: 55, retryOf: null, gone: false,
       snapshot: { ...snap({ kind: 'arriving' }), turn: 't_stuck' } }
@@ -285,6 +285,72 @@ describe('guest copy', () => {
           .map(r => [r.snapshot.turn, r.wordsOnPage])).toEqual([['next', true]])
       }
     }
+  })
+
+  it('keeps the later send’s match when its reserved copy scrolls into retained history', () => {
+    for (const sentAt of [100, 100.2]) {
+      const turns = new Map([
+        ['first', { chat: 'c_1', bot: 'furina', text: 'Yes', sentAt, retryOf: null, gone: false,
+          snapshot: { ...snap({ kind: 'done', usage: {} }), turn: 'first' } }],
+        ['next', { chat: 'c_1', bot: 'furina', text: 'Yes', sentAt: 103, retryOf: null, gone: false,
+          snapshot: { ...snap({ kind: 'arriving' }), turn: 'next' } }],
+      ])
+      const copy = { text: 'Yes', at: 100, firstSeenAt: 103.2 }
+      // The newest owner timestamp can still trail the arriving send after the scroll.
+      for (const newest of [100, 103, 110]) {
+        expect(chatTurns(turns, 'c_1', 'furina', [], newest, null, [copy])
+          .map(r => [r.snapshot.turn, r.wordsOnPage])).toEqual([['next', true]])
+      }
+    }
+  })
+
+  it('gives the failed send its exclusive copy before a closer but shared one', () => {
+    const turns = new Map([
+      ['old', { chat: 'c_1', bot: 'furina', text: 'Yes', sentAt: 100, retryOf: null, gone: false,
+        snapshot: { ...snap({ kind: 'failed', code: 'turn_failed', tools: null }), turn: 'old' } }],
+      ['new', { chat: 'c_1', bot: 'furina', text: 'Yes', sentAt: 104, retryOf: null, gone: false,
+        snapshot: { ...snap({ kind: 'arriving' }), turn: 'new' } }],
+    ])
+    const page = [97, 100].map(at => ({ text: 'Yes', at, firstSeenAt: 105 }))
+    expect(chatTurns(turns, 'c_1', 'furina', page, 100).map(r => r.wordsOnPage)).toEqual([true, true])
+  })
+
+  it('keeps the old reply without reclaiming the later send’s row or attributing a different answer to it', () => {
+    const turns = new Map([
+      ['old', { chat: 'c_1', bot: 'furina', text: 'Yes', sentAt: 100, retryOf: null, gone: false,
+        snapshot: { ...snap({ kind: 'done', usage: {} }, 'Saved'), turn: 'old' } }],
+      ['new', { chat: 'c_1', bot: 'furina', text: 'Yes', sentAt: 103, retryOf: null, gone: false,
+        snapshot: { ...snap({ kind: 'arriving' }), turn: 'new' } }],
+    ])
+    const claims = new Map<number, string>()
+    const own = { id: 3, role: 'user', text: 'Yes', at: 98, firstSeenAt: 104, author: null, truncated: false }
+    const answer = { ...own, role: 'assistant', text: 'Later', id: 4 }
+    const older = { ...own, id: 1, at: 97 }
+    const saved = { ...answer, id: 2, text: 'Saved' }
+    const project = (messages: typeof own[]) => chatTurns(turns, 'c_1', 'furina', messages.filter(r => r.role === 'user'), 100, null, [],
+      { claims, messages, earlier: new Set(), readAt: 104 }).map(r => [r.snapshot.turn, r.wordsOnPage])
+    expect(project([own])).toEqual([['old', true], ['new', true]])
+    expect(claims.get(3)).toBe('new')
+    expect(project([own, answer])).toEqual([['old', true], ['new', true]])
+    expect(project([older, own, answer])).toEqual([['old', true], ['new', true]])
+    expect(project([older, saved, own, answer])).toEqual([['new', true]])
+    expect(claims.get(1)).toBe('old')
+    expect(claims.get(3)).toBe('new')
+  })
+
+  it.each(['Old answer', 'New answer'])('does not revive an off-page finished repeat or spend the new answer: %s', oldText => {
+    const turns = new Map([
+      ['old', { chat: 'c_1', bot: 'furina', text: 'Yes', sentAt: 100, retryOf: null, gone: false,
+        snapshot: { ...snap({ kind: 'done', usage: {} }, oldText), turn: 'old' } }],
+      ['new', { chat: 'c_1', bot: 'furina', text: 'Yes', sentAt: 300, retryOf: null, gone: false,
+        snapshot: { ...snap({ kind: 'done', usage: {} }, 'New answer'), turn: 'new' } }],
+    ])
+    const own = { id: 5, role: 'user', text: 'Yes', at: 300, firstSeenAt: 301, author: null, truncated: false }
+    const reply = { ...own, id: 6, role: 'assistant', text: 'New answer' }
+    const history = { claims: new Map<number, string>(), messages: [own, reply], earlier: new Set<number>(), readAt: 301 }
+    expect(chatTurns(turns, 'c_1', 'furina', [own], 300, null, [], history)).toEqual([])
+    expect(history.claims.get(5)).toBe('new')
+    expect(chatTurns(turns, 'c_1', 'furina', [own], 300, null, [], history)).toEqual([])
   })
 
   it('does not lend a finished turn’s already visible row when the owner clock is ahead', () => {

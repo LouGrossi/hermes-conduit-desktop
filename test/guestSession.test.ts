@@ -304,7 +304,7 @@ describe('guest session', () => {
     } finally { session.stop() }
   })
 
-  it('a finished turn is dropped once the page holds its words, a failed one stays', async () => {
+  it('a finished turn survives a user-only page until its reply lands; a failed one stays', async () => {
     const page = (text: string) => ({ messages: [{ id: 1, role: 'user', text, at: START + 1, author: null, truncated: false, files: [], cards: null, missingPictures: 0 }], more: false })
     const finished = fixture((o) => o.kind === 'guest.send'
       ? [...ok(o, { turn: o.body.turn, chat: 'c_1' }), ['guest.done', { turn: o.body.turn, n: 0, part: 0, parts: 1, text: 'Hello', usage: {} }]]
@@ -314,6 +314,10 @@ describe('guest session', () => {
       const sent = await finished.session.send('c_1', 'furina', 'Hi')
       await until(() => finished.session.snapshot(sent.turn)?.state.kind === 'done')
       finished.session.pruneClosed('c_1', page('Hi'))
+      expect(finished.session.turnRows().map(row => row.snapshot.text)).toEqual(['Hello'])
+      const history = page('Hi')
+      history.messages.push({ ...history.messages[0], id: 2, role: 'assistant', text: 'Hello' })
+      finished.session.pruneClosed('c_1', history)
       expect(finished.session.turnRows()).toEqual([])
     } finally { finished.session.stop() }
     const failed = fixture((o) => o.kind === 'guest.send'
@@ -326,6 +330,83 @@ describe('guest session', () => {
       failed.session.pruneClosed('c_1', page('Hi'))
       expect(failed.session.turnRows().map((r) => r.snapshot.turn)).toEqual([sent.turn])
     } finally { failed.session.stop() }
+  })
+
+  it('a fresh window cannot claim a pre-send exchange again or spend the same answer twice', async () => {
+    const messages = [
+      { id: 1, role: 'user', text: 'Hi', at: START + 2 },
+      { id: 2, role: 'assistant', text: 'Hello', at: START + 2 },
+    ]
+    const { session, clock } = fixture(o => o.kind === 'guest.page' ? ok(o, { messages, more: false })
+      : o.kind === 'guest.send' ? [...ok(o, { turn: o.body.turn, chat: 'c_1' }),
+        ['guest.done', { turn: o.body.turn, n: 0, part: 0, parts: 1, text: 'Hello', usage: {} }]] : [])
+    session.start()
+    try {
+      await session.page('c_1')
+      clock.advance(3)
+      for (let i = 0; i < 2; i++) {
+        const sent = await session.send('c_1', 'furina', 'Hi')
+        await until(() => session.snapshot(sent.turn)?.state.kind === 'done')
+      }
+      expect((await session.page('c_1')).messages[0].firstSeenAt).toBe(START)
+      expect(session.turnRows()).toHaveLength(2)
+      messages.push({ ...messages[0], id: 3 }, { ...messages[1], id: 4 })
+      await session.page('c_1')
+      await session.page('c_1')
+      expect(session.turnRows()).toHaveLength(1)
+      messages.push({ ...messages[0], id: 5 }, { ...messages[1], id: 6 })
+      await session.page('c_1')
+      expect(session.turnRows()).toHaveLength(0)
+    } finally { session.stop() }
+  })
+
+  it('inherits the earlier cursor interval and bounds observation history without reusing a retired answer', async () => {
+    let messages = [{ id: 10, role: 'user', text: 'Hi', at: START }, { id: 11, role: 'assistant', text: 'Hello', at: START }]
+    const exchange = messages
+    const { session, clock } = fixture(o => o.kind === 'guest.page' ? ok(o, { messages, more: true })
+      : o.kind === 'guest.send' ? [...ok(o, { turn: o.body.turn, chat: 'c_1' }),
+        ['guest.done', { turn: o.body.turn, n: 0, part: 0, parts: 1, text: 'Hello', usage: {} }]] : [])
+    session.start()
+    try {
+      for (let i = 0; i < 2; i++) {
+        const sent = await session.send('c_1', 'furina', 'Hi')
+        await until(() => session.snapshot(sent.turn)?.state.kind === 'done')
+      }
+      await session.page('c_1')
+      expect(session.turnRows()).toHaveLength(1)
+      clock.advance(1)
+      messages = [{ ...exchange[0], id: 9 }]
+      expect((await session.page('c_1', 10)).messages[0]).toMatchObject({ firstSeenAt: START, returnedAt: START })
+      for (let offset = 0; offset < 1000; offset += 50) {
+        messages = Array.from({ length: 50 }, (_, i) => ({ ...exchange[0], id: offset + i }))
+        await session.page('c_busy')
+      }
+      clock.advance(1)
+      messages = [{ ...exchange[0], id: 999 }]
+      expect((await session.page('c_busy')).messages[0].firstSeenAt).toBe(START + 1)
+      messages = [{ ...exchange[0], id: 9 }]
+      expect((await session.page('c_1')).messages[0].firstSeenAt).toBe(START + 2)
+      messages = exchange
+      await session.page('c_1')
+      expect(session.turnRows()).toHaveLength(1)
+    } finally { session.stop() }
+  })
+
+  it('keeps the newest 100 completed turns without evicting open or failed turns', () => {
+    const opens = Array.from({ length: 103 }, (_, i) => open({ turn: `t_${i}` }))
+    const { session, mailbox } = fixture(() => [], opens)
+    try {
+      session.handle(mailbox.sealedForGuest('guest.failed', { turn: 't_0', n: 0, code: 'turn_failed' }, 'dev_owner', 1))
+      for (let i = 1; i <= 101; i++) {
+        session.handle(mailbox.sealedForGuest('guest.done', { turn: `t_${i}`, n: 0, part: 0, parts: 1, text: 'Hello', usage: {} }, 'dev_owner', i + 1))
+        if (i === 100) expect(session.snapshot('t_1')?.state.kind).toBe('done')
+      }
+      expect(session.turnRows().filter(row => row.snapshot.state.kind === 'done')).toHaveLength(100)
+      expect(session.snapshot('t_1')).toBeNull()
+      expect(session.snapshot('t_101')?.state.kind).toBe('done')
+      expect(session.snapshot('t_0')?.state.kind).toBe('failed')
+      expect(session.snapshot('t_102')?.state.kind).toBe('arriving')
+    } finally { session.stop() }
   })
 
   it('slash text is refused locally', async () => {

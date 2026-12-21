@@ -6,7 +6,7 @@
  * process (the keys never leave it); every window gets the transcripts'
  * snapshots. Conduit on iPhone's twin is Conduit/Services/Guests/GuestSession.swift.
  */
-import { GuestTranscript, isClosed, type GuestTurnSnapshot } from '../shared/guestTranscript'
+import { GuestTranscript, guestReplyAfter, PAGE_CLOCK_GRACE_S, isClosed, type GuestTurnSnapshot } from '../shared/guestTranscript'
 import type { GuestAccess, GuestAccessStore } from './guestAccess'
 import { GuestMailboxError, MAX_WAIT_S, type Delivered, type GuestMailboxing } from './guestMailbox'
 import { botsOf, openFromOwner, randomId, sealToOwner } from './guestJoin'
@@ -30,7 +30,9 @@ export class GuestRequestError extends Error {
 export type GuestStartedBy = { kind: 'owner' } | { kind: 'guest'; id: string; name: string }
 export interface GuestChatRow { id: string; title: string; updatedAt: number; startedBy: GuestStartedBy; mine: boolean }
 export type GuestAuthor = { kind: 'owner' } | { kind: 'guest'; id: string | null; name: string }
+interface Observation { firstSeenAt: number; returnedAt: number }
 export interface GuestMessage {
+  firstSeenAt?: number; returnedAt?: number; retiredBy?: string
   id: number; role: string; text: string; at: number; author: GuestAuthor | null; truncated: boolean
   files: GuestFileRow[]; cards: GuestCardsRow | null; missingPictures: number
 }
@@ -61,6 +63,13 @@ export class GuestSession {
   readonly chatOfTurn = new Map<string, string>()
   /** What each turn sent, kept after it closes so a window opened later still draws it. */
   private readonly sentTurns = new Map<string, Omit<GuestTurnMeta, 'gone'>>()
+  // A second window must not treat a previously seen answer as new evidence.
+  // Bound observations separately from transcript contents; store no message text.
+  private readonly observations = new Map<string, Observation>()
+  // Independent of observation churn: browsing older pages must not let a
+  // second identical send spend the same question and answer IDs again.
+  private readonly retiredBy = new Map<string, string>()
+  private readonly finished = new Set<string>()
   revoked = false
 
   private readonly now: () => number
@@ -290,6 +299,7 @@ export class GuestSession {
   }
 
   async page(chat: string, before?: number): Promise<GuestPage> {
+    const askedAt = this.now()
     const data = await this.request('guest.page', before === undefined ? { chat } : { chat, before })
     const messages = (Array.isArray(data.messages) ? data.messages : []).flatMap((row: unknown) => {
       const r = row as Json
@@ -304,7 +314,26 @@ export class GuestSession {
       return [{ id: r.id, role: r.role, text: typeof r.text === 'string' ? r.text : '', at: seconds(r.at), author, truncated: r.truncated === true,
         files: fileRows(r.files), cards: cardsRow(r.cards), missingPictures: missing }]
     })
-    return { messages, more: data.more === true }
+    const returnedAt = this.now()
+    // Rows before this cursor already existed when its page was read.
+    // A later pagination click cannot make them evidence for a new send.
+    const cursor = before === undefined ? undefined : this.observations.get(`${chat}:${before}`)
+    for (const row of messages) {
+      const key = `${chat}:${row.id}`
+      const prior = this.observations.get(key)
+      const timing = prior ?? { firstSeenAt: cursor?.firstSeenAt ?? askedAt, returnedAt: cursor?.returnedAt ?? returnedAt }
+      this.observations.delete(key)
+      this.observations.set(key, timing)
+      Object.assign(row, { firstSeenAt: timing.firstSeenAt, returnedAt: timing.returnedAt })
+    }
+    while (this.observations.size > 1000) this.observations.delete(this.observations.keys().next().value!)
+    const page: GuestPage = { messages, more: data.more === true }
+    if (before === undefined) this.pruneClosed(chat, page, askedAt)
+    for (const row of page.messages) {
+      const turn = this.retiredBy.get(`${chat}:${row.id}`)
+      if (turn) row.retiredBy = turn
+    }
+    return page
   }
 
   /**
@@ -563,36 +592,46 @@ export class GuestSession {
     this.changed(turn)
   }
 
-  /**
-   * Drops finished turns whose chat's newest page already holds their message: the page is their
-   * record now, as `chatTurns` draws it. Failed and lost turns stay for their notice and Retry.
-   */
-  pruneClosed(chat: string, page: GuestPage): void {
-    const texts = new Map<string, number>()
-    for (const message of page.messages) {
-      if (message.role === 'user') texts.set(message.text, (texts.get(message.text) ?? 0) + 1)
-    }
-    const newest = page.messages.reduce((at, message) => Math.max(at, message.at), 0)
-    for (const [turn, sent] of [...this.sentTurns]) {
+  /** A new window still needs the completed answer while history contains
+   * only the question. Never prune by a later timestamp or another guest's
+   * words alone. Each assistant row can retire at most one kept answer. */
+  pruneClosed(chat: string, page: GuestPage, askedAt = this.now()): void {
+    const used = new Set(page.messages.filter(row => this.retiredBy.has(`${chat}:${row.id}`)).map(row => row.id))
+    for (const [turn, sent] of this.sentTurns) {
       if ((this.chatOfTurn.get(turn) ?? sent.chat) !== chat) continue
-      if (this.access.openTurns.some((open) => open.turn === turn)) continue
-      if (this.transcripts.get(turn)?.state.kind !== 'done') continue
-      const left = texts.get(sent.text) ?? 0
-      if (!left && !(sent.sentAt < newest)) continue
-      if (left) texts.set(sent.text, left - 1)
-      this.transcripts.delete(turn)
-      this.sentTurns.delete(turn)
-      this.chatOfTurn.delete(turn)
-      this.lastHeard.delete(turn)
-      this.lastSync.delete(turn)
-      this.unansweredSyncs.delete(turn)
-      this.resentUnknown.delete(turn)
+      const transcript = this.transcripts.get(turn)
+      if (transcript?.state.kind !== 'done' || this.access.openTurns.some(open => open.turn === turn)) continue
+      const question = page.messages.filter(row => row.role === 'user' && !used.has(row.id) && row.text === sent.text
+        && (row.returnedAt ?? Infinity) >= sent.sentAt
+        && Math.abs(row.at - sent.sentAt) <= PAGE_CLOCK_GRACE_S && (row.author === null || (row.author.kind === 'guest'
+          && this.access.guestId !== null && row.author.id === this.access.guestId)))
+        // A distinct post-send row takes precedence over a closer, ambiguous
+        // row from an earlier read, just as in the renderer.
+        .sort((a, b) => Number((a.firstSeenAt ?? Infinity) < sent.sentAt) - Number((b.firstSeenAt ?? Infinity) < sent.sentAt)
+          || Math.abs(a.at - sent.sentAt) - Math.abs(b.at - sent.sentAt))[0]
+      if (!question) continue
+      const spanning = (question.firstSeenAt ?? Infinity) < sent.sentAt
+      if (spanning && (!transcript.text || askedAt < sent.sentAt)) continue
+      const reply = guestReplyAfter(page.messages, question.id, transcript.text, used, undefined, spanning ? sent.sentAt : undefined)
+      if (reply === undefined) continue
+      for (const id of [question.id, reply]) {
+        used.add(id)
+        this.retiredBy.set(`${chat}:${id}`, turn)
+      }
+      while (this.retiredBy.size > 1000) this.retiredBy.delete(this.retiredBy.keys().next().value!)
+      this.drop(turn)
     }
   }
 
   private closed(turn: string) {
     if (!this.access.openTurns.some((o) => o.turn === turn)) return
     this.access.openTurns = this.access.openTurns.filter((o) => o.turn !== turn)
+    // Bound recovery of answers that never reached the loaded window, as
+    // on iOS. Failed/lost turns with Retry are never eviction candidates.
+    if (this.transcripts.get(turn)?.state.kind === 'done') {
+      this.finished.add(turn)
+      if (this.finished.size > 100) this.drop(this.finished.values().next().value!)
+    }
     this.persist()
   }
 
@@ -604,6 +643,7 @@ export class GuestSession {
 
   /** Drops a turn's state without a gone event (a refused turn already told the windows its refusal). */
   private drop(turn: string) {
+    this.finished.delete(turn)
     this.transcripts.delete(turn)
     this.sentTurns.delete(turn)
     this.chatOfTurn.delete(turn)
