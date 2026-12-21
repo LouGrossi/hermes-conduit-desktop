@@ -178,15 +178,17 @@ function PinBoard({ folder, profile, connected }: { folder: string; profile: str
       onDragOver={e => {
         if (!e.dataTransfer.types.includes('Files')) return
         e.preventDefault()
-        setDropping(true)
+        setDropping(served)
       }}
       onDragLeave={e => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false)
       }}
       onDrop={e => {
+        // only Files drops belong to the board; a dragged text snippet keeps its default for the editor's fields
+        if (!e.dataTransfer.types.includes('Files')) return
+        e.preventDefault()
         setDropping(false)
         if (!served || !e.dataTransfer.files.length) return
-        e.preventDefault()
         void pinFiles(e.dataTransfer.files)
       }}
     >
