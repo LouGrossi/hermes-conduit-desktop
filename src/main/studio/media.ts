@@ -315,13 +315,15 @@ export interface Mix {
 const mixed = (m: Mix | undefined): boolean => !!m && (!!m.musicGain || !!m.musicFadeIn || !!m.musicFadeOut || !!m.clips?.length)
 
 /** What a Cut is made of; the music by its file's size and time too, so a new mix at the same path is a new Cut. */
-export function cutKey(items: AssemblyItem[], music: string | null, musicIn = 0, fps = 30, mix?: Mix): string {
+export function cutKey(items: AssemblyItem[], music: string | null, musicIn = 0, fps = 30, mix?: Mix, audio?: string): string {
   return createHash('sha1')
     .update(
       JSON.stringify([
         items.map(i => [basename(i.file), i.in, i.out, i.xfadeIn || 0]),
         music || '',
         musicStamp(music),
+        // A replacement can keep both the file size and modification time. Don't reuse its predecessor's preview.
+        ...(audio ? [audio] : []),
         ...(music && musicIn > 0 ? [musicIn] : []),
         ...(fps !== 30 ? [rateArg(fps)] : []),
         // a Cut without sounds or levels keeps the key it had before they could be set; the mix renderer's version
@@ -424,8 +426,8 @@ export interface Assembly {
 }
 
 /** A Cut from scene renders; the same items and music give the same file, made once. */
-export async function assemble(tools: Tools, partsDir: string, outDir: string, items: AssemblyItem[], music: string | null, musicIn = 0, fps = 30, mix?: Mix): Promise<Assembly> {
-  const key = cutKey(items, music, musicIn, fps, mix)
+export async function assemble(tools: Tools, partsDir: string, outDir: string, items: AssemblyItem[], music: string | null, musicIn = 0, fps = 30, mix?: Mix, audio?: { identity: string; status: () => 'same' | 'changed' | 'unavailable' }): Promise<Assembly> {
+  const key = cutKey(items, music, musicIn, fps, mix, audio?.identity)
   const out = join(outDir, `cut-${key}.mp4`)
   const { starts, frames } = layout(items)
   if (existsSync(out)) return { file: out, frames, starts, key, reused: true, parts: 0, reencoded: 0 }
@@ -454,21 +456,17 @@ export async function assemble(tools: Tools, partsDir: string, outDir: string, i
       const ins = [...(music ? [...(musicIn > 0 ? ['-ss', musicIn.toFixed(3)] : []), '-i', music] : []), ...(mix?.clips ?? []).flatMap(c => ['-i', c.file])]
       await ff(tools, ['-i', video, ...ins, '-filter_complex', mixFilter(!!music, mix, len, fps), '-map', '0:v', '-map', '[mix]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-t', len.toFixed(6), '-movflags', '+faststart', out + '.tmp.mp4'])
     }
+    // Never cache a preview under the identity of the sources it started with if they changed mid-mix.
+    if (audio && audio.status() !== 'same') {
+      rmSync(out + '.tmp.mp4', { force: true })
+      throw new Error('Sound sources changed during assembly')
+    }
     renameSync(out + '.tmp.mp4', out)
   } finally {
     rmSync(list, { force: true })
     if (sound) rmSync(video, { force: true })
   }
   return { file: out, frames, starts, key, reused: false, parts: parts.length, reencoded: parts.filter(p => !p.includes('.gops')).length }
-}
-
-/** Hash the actual mixed AAC packets, not their location, video track or container metadata.
- * Both preview and full-size assembly encode the same audio. A missing stream fails closed. */
-export async function soundtrack(tools: Tools, file: string): Promise<string> {
-  const result = await capture(tools.ffmpeg, ['-v', 'error', '-xerror', '-i', file, '-map', '0:a:0', '-c:a', 'copy', '-f', 'hash', '-hash', 'sha256', '-'])
-  const hash = String(result).trim()
-  if (!/^SHA256=[a-f0-9]{64}$/i.test(hash)) throw new Error('Missing audio digest')
-  return hash
 }
 
 /** One exact frame of a file, as a PNG. */
