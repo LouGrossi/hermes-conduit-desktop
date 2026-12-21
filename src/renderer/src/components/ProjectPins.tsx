@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import { gateway } from '../gateway'
 import { STATUS_PATH, askAgainMs, askPluginStatus, serves } from '../state/plugin'
@@ -39,18 +39,31 @@ type Editing = { kind: 'note' | 'link'; item?: PinnedItem }
  * file in the viewer or its link in the browser, and its right-click has Edit and Unpin. Drawn only on a plugin that
  * serves `project-pins`. Credit: stephenlthorn's Project Knowledge (desktop#2064) showed the need, kept on one Mac.
  */
-export function ProjectPins({ folder, profile, connected }: { folder: string; profile: string | null; connected: boolean }) {
+export function ProjectPins(props: { folder: string; profile: string | null; connected: boolean }) {
+  // Drafts and pending saves belong to the board, not the socket connection.
+  return <PinBoard key={JSON.stringify([props.folder, props.profile])} {...props} />
+}
+
+function PinBoard({ folder, profile, connected }: { folder: string; profile: string | null; connected: boolean }) {
   const [served, setServed] = useState(false)
   const [items, setItems] = useState<PinnedItem[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [editing, setEditing] = useState<Editing | null>(null)
   const [viewing, setViewing] = useState<PinnedItem | null>(null)
-  const [saving, setSaving] = useState(false)
+  const [pending, setPending] = useState(0)
+  const saving = pending > 0
   const [dropping, setDropping] = useState(false)
   const picker = useRef<HTMLInputElement>(null)
   const addMenu = useHeaderMenu()
   const rowMenu = useHeaderMenu()
   const [menuItem, setMenuItem] = useState<PinnedItem | null>(null)
+  const board = useMemo(() => ({ folder, profile, connected }), [folder, profile, connected])
+  const requests = useRef<{ board: typeof board; latest: number } | null>(null)
+  useLayoutEffect(() => {
+    const scope = { board, latest: 0 }
+    requests.current = scope
+    return () => { if (requests.current === scope) requests.current = null }
+  }, [board])
 
   // An ask that couldn't tell (a timeout, a restart) is asked again rather than read as an old plugin.
   useEffect(() => {
@@ -77,15 +90,22 @@ export function ProjectPins({ folder, profile, connected }: { folder: string; pr
   }, [connected, profile])
 
   const reload = useCallback(async () => {
+    const scope = requests.current
+    // HTTP writes can finish after a socket reconnect. Read into the active
+    // generation of this board, never into a different folder or profile.
+    if (!scope?.board.connected) return
+    const revision = ++scope.latest
+    const latest = () => requests.current === scope && revision === scope.latest
     try {
-      const listed = parsePins(await gateway.http('GET', listPath(folder, profile)))
+      const listed = parsePins(await gateway.http('GET', listPath(board.folder, board.profile)))
+      if (!latest()) return
       if (!listed) throw new Error(t('The Conduit notifier plugin gave an unexpected answer. Update it on your Hermes host and try again.'))
       setItems(listed)
       setError(null)
     } catch (e) {
-      setError(reason(e))
+      if (latest()) setError(reason(e))
     }
-  }, [folder, profile])
+  }, [board])
 
   useEffect(() => {
     setItems(null)
@@ -94,21 +114,33 @@ export function ProjectPins({ folder, profile, connected }: { folder: string; pr
   }, [connected, served, reload])
 
   const change = async (action: 'add' | 'edit' | 'remove', body: Record<string, unknown>) => {
-    setSaving(true)
+    const scope = requests.current
+    if (scope?.board !== board || !board.connected) return false
+    setPending(n => n + 1)
     try {
       await gateway.http('POST', actionPath(action, profile), { folder, ...body }, 90_000)
-      return true
+      return !!requests.current
     } catch (e) {
-      void tell(t('Couldn’t update the pinboard: {reason}', { reason: reason(e) }))
+      if (requests.current) void tell(t('Couldn’t update the pinboard: {reason}', { reason: reason(e) }))
       return false
     } finally {
-      setSaving(false)
-      void reload()
+      if (requests.current) {
+        setPending(n => n - 1)
+        void reload()
+      }
     }
   }
 
   const pinFiles = async (files: FileList | File[]) => {
+    const scope = requests.current
+    if (scope?.board !== board || !board.connected) return
+    const interrupted = (file: File) => {
+      if (requests.current === scope) return false
+      if (requests.current) void tell(t('Couldn’t update the pinboard: {reason}', { reason: `${file.name} — ${t('The connection to Hermes dropped.')}` }))
+      return true
+    }
     for (const file of Array.from(files)) {
+      if (interrupted(file)) return
       if (file.size > MAX_FILE_BYTES) {
         void tell(t('{name} is larger than the {limit} MB a pinned file can be.', { name: file.name, limit: MAX_FILE_BYTES / (1024 * 1024) }))
         continue
@@ -117,9 +149,10 @@ export function ProjectPins({ folder, profile, connected }: { folder: string; pr
       try {
         data = base64Of(await file.arrayBuffer())
       } catch (e) {
-        void tell(t('Couldn’t update the pinboard: {reason}', { reason: reason(e) }))
+        if (requests.current === scope) void tell(t('Couldn’t update the pinboard: {reason}', { reason: reason(e) }))
         break
       }
+      if (interrupted(file)) return
       if (!(await change('add', { kind: 'file', name: file.name, data, by: PINNED_BY }))) break
     }
   }
@@ -136,7 +169,7 @@ export function ProjectPins({ folder, profile, connected }: { folder: string; pr
     else if (item.path) setViewing(item)
   }
 
-  if (!served) return null
+  if (!served && !editing) return null
   return (
     <div
       role="group"
@@ -152,7 +185,7 @@ export function ProjectPins({ folder, profile, connected }: { folder: string; pr
       }}
       onDrop={e => {
         setDropping(false)
-        if (!e.dataTransfer.files.length) return
+        if (!served || !e.dataTransfer.files.length) return
         e.preventDefault()
         void pinFiles(e.dataTransfer.files)
       }}
@@ -166,7 +199,7 @@ export function ProjectPins({ folder, profile, connected }: { folder: string; pr
           aria-label={t('Add')}
           title={t('Add')}
           aria-haspopup="menu"
-          disabled={!connected || saving}
+          disabled={!connected || !served || saving}
           onClick={e => {
             const box = e.currentTarget.getBoundingClientRect()
             addMenu.setOpen({ x: box.right, y: box.bottom + 4, fromRight: true })
@@ -241,13 +274,13 @@ export function ProjectPins({ folder, profile, connected }: { folder: string; pr
         <PinEditor
           key={editing.item?.id ?? editing.kind}
           editing={editing}
-          saving={saving}
+          saving={saving || !connected || !served}
           onCancel={() => setEditing(null)}
           onSave={async body => {
             const ok = editing.item
               ? await change('edit', { id: editing.item.id, expected_updated_at: editing.item.updatedAt, ...body })
               : await change('add', { kind: editing.kind, by: PINNED_BY, ...body })
-            if (ok) setEditing(null)
+            if (ok) setEditing(current => current === editing ? null : current)
           }}
         />
       ) : null}
