@@ -33,6 +33,7 @@ class DraftConflict extends GuestsError {
 /** The guests and what each change does to the list: kept here so the section and a guest's sheet show the same. */
 export function useOwnerGuests(client: OwnerClient) {
   const [guests, setGuests] = useState<OwnerGuest[]>([])
+  const shownGuests = useRef<OwnerGuest[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [stillStopping, setStillStopping] = useState<Record<string, string>>({})
@@ -44,18 +45,43 @@ export function useOwnerGuests(client: OwnerClient) {
   const generation = useRef(new Map<string, number>())
   const epochs = useRef(new Map<string, number>())
   const confirmed = useRef(new Map<string, OwnerGuest>())
+  // Reads apply in success order, errors only from the newest request; revoke invalidates reads started before it.
+  const loads = useRef(0)
+  const applied = useRef(0)
+
+  const updateGuests = useCallback((update: (all: OwnerGuest[]) => OwnerGuest[]) => {
+    shownGuests.current = update(shownGuests.current)
+    setGuests(shownGuests.current)
+  }, [])
 
   const load = useCallback(async () => {
+    const mine = ++loads.current
     try {
       const list = await client.list()
-      const shown = list.guests.filter((g) => !g.revoked)
-      setGuests(shown)
-      confirmed.current = new Map(shown.map((g) => [g.id, g]))
-      setLoadError(null)
+      if (mine <= applied.current) return
+      applied.current = mine
+      const decoded = list.guests
+      const active = decoded.filter((g) => !g.revoked)
+      const incomplete = list.complete === false
+      let next = active
+      let nextConfirmed = new Map(active.map((g) => [g.id, g]))
+      if (incomplete) {
+        // A malformed row must not hide a guest whose revoke/remove controls the owner still needs.
+        const decodedIds = new Set(decoded.map((g) => g.id))
+        const retained = shownGuests.current.filter((g) => !decodedIds.has(g.id) && !g.revoked)
+        next = [...active, ...retained]
+        for (const g of retained) nextConfirmed.set(g.id, confirmed.current.get(g.id) ?? g)
+      }
+      updateGuests(() => next)
+      confirmed.current = nextConfirmed
+      if (mine === loads.current) {
+        setLoadError(incomplete ? guestsMessage(new GuestsError('incomplete_roster')) : null)
+      }
     } catch (error) {
+      if (mine !== loads.current) return
       setLoadError(guestsMessage(error))
     }
-  }, [client])
+  }, [client, updateGuests])
 
   const setError = (id: string, words: string | null) => setErrors((all) => {
     const next = { ...all }
@@ -71,7 +97,7 @@ export function useOwnerGuests(client: OwnerClient) {
     const before = guests.find((g) => g.id === id)
     if (!before) return
     if (!confirmed.current.has(id)) confirmed.current.set(id, before)
-    setGuests((all) => all.map((g) => (g.id === id ? apply(g) : g)))
+    updateGuests((all) => all.map((g) => (g.id === id ? apply(g) : g)))
     setError(id, null)
     const mine = (generation.current.get(id) ?? 0) + 1
     generation.current.set(id, mine)
@@ -91,10 +117,10 @@ export function useOwnerGuests(client: OwnerClient) {
     try {
       const after = await run
       confirmed.current.set(id, after)
-      if (generation.current.get(id) === mine) setGuests((all) => all.map((g) => (g.id === id ? after : g)))
+      if (generation.current.get(id) === mine) updateGuests((all) => all.map((g) => (g.id === id ? after : g)))
     } catch (error) {
       const back = confirmed.current.get(id) ?? before
-      if (generation.current.get(id) === mine) setGuests((all) => all.map((g) => (g.id === id ? back : g)))
+      if (generation.current.get(id) === mine) updateGuests((all) => all.map((g) => (g.id === id ? back : g)))
       const code = guestsCode(error)
       if (code === 'grant_changed') {
         if (!(error instanceof DraftConflict)) void load()
@@ -181,11 +207,15 @@ export function useOwnerGuests(client: OwnerClient) {
     clearAllowed: (id: string, allowed: OwnerGuest['allowed'][number]) =>
       change(id, (g) => ({ ...g, allowed: g.allowed.filter((a) => a.bot !== allowed.bot || a.pattern !== allowed.pattern) }), () => client.clearAllowed(id, allowed)),
     revoke: (id: string, deletePrivateChats: boolean) =>
-      ending(id, () => client.revoke(id, deletePrivateChats), () => setGuests((all) => all.filter((g) => g.id !== id))),
+      ending(id, () => client.revoke(id, deletePrivateChats), () => {
+        loads.current += 1
+        applied.current = loads.current
+        updateGuests((all) => all.filter((g) => g.id !== id))
+      }),
     /** Try again on a "still stopping" notice. */
     stopAgain: (id: string) => again.current.get(id)?.() ?? Promise.resolve(false),
     removeDevice: (id: string, device: string) =>
-      ending(id, () => client.removeDevice(id, device), () => setGuests((all) => all.map((g) => (g.id === id ? { ...g, devices: g.devices.filter((d) => d.id !== device) } : g)))),
+      ending(id, () => client.removeDevice(id, device), () => updateGuests((all) => all.map((g) => (g.id === id ? { ...g, devices: g.devices.filter((d) => d.id !== device) } : g)))),
   }
 }
 
@@ -471,7 +501,9 @@ export function ShareWithGuestSheet({ bots, owner, client, bot, guest, reload, o
     setError(null)
     try {
       if (guest) {
-        const current = (await client.list()).guests.find(g => g.id === guest.id && !g.revoked)
+        const list = await client.list()
+        if (list.complete === false) throw new GuestsError('incomplete_roster')
+        const current = list.guests.find(g => g.id === guest.id && !g.revoked)
         if (!current || current.name !== name || current.mode !== mode || JSON.stringify(current.bots) !== JSON.stringify(profiles)
           || JSON.stringify(current.staleBots ?? null) !== JSON.stringify(guest.staleBots ?? null)
           || (current.grantRevision ?? null) !== (guest.grantRevision ?? null)) {
