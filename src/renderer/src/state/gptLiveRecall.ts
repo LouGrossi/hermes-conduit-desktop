@@ -18,8 +18,7 @@ export interface RecallBody {
   voice_turn: { call_id: string; turn_id: string; revision: number; previous_revision?: number }
 }
 
-// A local control isn't a memory question. Check both the full command and the
-// permitted suffix: e.g. a switch between “read” and “the last reply”.
+// A local control isn't a memory question.
 export function localControl(text: string): boolean {
   if (isReadBack(text) || isEndCall(text) || isApprove(text) || isDeny(text) || answerWords(text) !== null ||
       modeMarker(text) !== null || jobFollowUpMarker(text) || readChatMarker(text) !== null ||
@@ -38,14 +37,12 @@ export function localControl(text: string): boolean {
 /** A read-only observer. Its GA user clock is independent of the display
  * assembler: an assistant interjection doesn't complete a question. */
 export class GptLiveRecall {
-  private enabled = false
   private call = ''
   private timeout = 0
   private revision = 0
   private previous?: number
   private fragments: string | null = ''
-  private fragmentsOnly = false
-  private awaitingFreshInput = false
+  private skipFinal = false
   private speaking = false
   private awaitingTranscript = false
   private quiet?: ReturnType<typeof setTimeout>
@@ -61,22 +58,10 @@ export class GptLiveRecall {
     private readonly ready: () => boolean
   ) {}
 
-  configure(enabled: boolean, context?: Promise<unknown>, boundary = !!this.call) {
-    this.invalidate()
-    clearTimeout(this.quiet)
-    this.flight?.abort()
-    this.fragmentsOnly = this.speaking || boundary
-    this.awaitingFreshInput = false
-    // Speech can begin before consent but transcribe entirely afterwards.
-    // Without even one pre-toggle fragment there is no safe split point.
-    this.fragments = this.awaitingTranscript ? null : ''
-    this.enabled = enabled
-    this.previous = undefined
-    this.revision = 0
-    this.timeout = 0
+  begin(context: Promise<unknown>) {
+    this.stop()
     const call = this.call = crypto.randomUUID()
-    if (!enabled) return
-    void context?.then(value => {
+    void context.then(value => {
       const r = value as Record<string, unknown> | null
       if (this.call !== call || r?.ok !== true || r.available !== true || !canRecall(r)) return
       const ms = r.voice_recall_timeout_ms
@@ -86,7 +71,14 @@ export class GptLiveRecall {
   }
 
   stop() {
-    this.configure(false)
+    this.invalidate()
+    clearTimeout(this.quiet)
+    this.flight?.abort()
+    this.fragments = ''
+    this.skipFinal = false
+    this.previous = undefined
+    this.revision = 0
+    this.timeout = 0
     this.call = ''
     this.speaking = false
     this.awaitingTranscript = false
@@ -99,18 +91,19 @@ export class GptLiveRecall {
   }
 
   speechStarted() {
+    if (!this.call) return
     this.invalidate()
     clearTimeout(this.quiet)
-    this.awaitingFreshInput = false
+    this.skipFinal = false
     this.speaking = true
     this.awaitingTranscript = true
   }
 
   input(text: string, ga = false) {
-    if (!text) return
+    if (!this.call || !text) return
     this.speechStarted()
     if (text.trim()) this.awaitingTranscript = false
-    if (this.enabled && this.fragments !== null) {
+    if (this.fragments !== null) {
       const joined = this.fragments + text
       this.fragments = joined.length <= 4000 && Array.from(joined).length <= 2000 ? joined : null
     }
@@ -124,27 +117,25 @@ export class GptLiveRecall {
   }
 
   skip() {
+    // A marker can precede its own frameless final, or arrive after it.
+    // Never leave the next standalone final waiting for a missing fragment.
+    const open = this.speaking
     this.finish('', true)
-    // A local delegation can precede its own frameless whole-turn final.
-    this.fragmentsOnly = true
-    this.awaitingFreshInput = true
+    this.skipFinal = open
   }
 
   finish(final: string, skip = false) {
-    // A second corrected final (or a final after a synthetic quiet boundary)
-    // is still ambiguous until a fresh input event identifies a new turn.
-    if (this.awaitingFreshInput && !skip) return
-    this.awaitingFreshInput = this.fragmentsOnly
+    skip ||= this.skipFinal
+    this.skipFinal = false
     clearTimeout(this.quiet)
     this.invalidate()
     const previous = this.previous
     this.previous = undefined
-    const text = this.fragmentsOnly || !final.trim() ? this.fragments : final
+    const text = !final.trim() ? this.fragments : final
     this.fragments = ''
-    this.fragmentsOnly = false
     this.speaking = false
     this.awaitingTranscript = false
-    if (skip || !this.enabled || !text || text.length > 4000 || Array.from(text).length > 2000) return
+    if (skip || !this.call || !text || text.length > 4000 || Array.from(text).length > 2000) return
     const query = text.trim().replace(/\s+/g, ' ')
     if (!query || Array.from(query).length > 500 || localControl(query) || (text !== final && final.length <= 4000 && localControl(final))) return
     this.pending = { query, previous, after: performance.now() + 300 }
@@ -169,8 +160,12 @@ export class GptLiveRecall {
     })
   }
 
+  isCurrent(body: RecallBody) {
+    return this.call === body.voice_turn.call_id && this.revision === body.voice_turn.revision
+  }
+
   private async request(body: RecallBody) {
-    const { call_id, revision } = body.voice_turn
+    const { revision } = body.voice_turn
     const flight = this.flight = new AbortController()
     const deadline = performance.now() + Math.max(1500, body.timeout_ms + 500)
     const backoff = () => { this.eligible = Math.max(this.eligible, performance.now() + 10000) }
@@ -183,7 +178,7 @@ export class GptLiveRecall {
       const result = await this.lookup(body, Math.max(2000, body.timeout_ms + 250), flight.signal) as Record<string, unknown> | null
       if (performance.now() >= deadline) return expire()
       if (flight.signal.aborted) return
-      if (this.call !== call_id || this.revision !== revision || !this.ready()) return
+      if (!this.isCurrent(body) || !this.ready()) return
       if (result?.ok !== true || typeof result.available !== 'boolean' || typeof result.results !== 'string' || (!result.available && result.results)) return backoff()
       if (!result.results.trim() || encoder.encode(result.results).length > budget) return
       if (this.deliver(prefix + result.results)) this.previous = revision
