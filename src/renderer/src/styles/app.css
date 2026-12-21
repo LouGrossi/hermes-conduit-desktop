@@ -7332,6 +7332,18 @@ html[data-window='quick'] body {
   color: var(--accent);
 }
 
+.usage-last-turn {
+  margin-top: 12px;
+}
+
+.usage-last-turn summary {
+  cursor: pointer;
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+
 /* Plan limits in the Context panel (hermes-conduit issue 3847): the chat's provider whole, the others a line each. */
 .plan-limits-in-use {
   display: flex;
