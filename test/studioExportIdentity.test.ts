@@ -1,0 +1,168 @@
+import { execFileSync, spawnSync } from 'node:child_process'
+import { cpSync, existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { moveRecords } from '../src/main/studio/move'
+import { DATA_DIR, Production } from '../src/main/studio/production'
+import { requestCutExport } from '../src/main/studio/exportSelection'
+import type { ExportState } from '../src/shared/studio'
+
+const ff = spawnSync('ffmpeg', ['-version']).status === 0
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+const frames = (file: string) => Number(String(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-count_packets', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', file])).trim())
+
+async function cutOfFrames(p: Production, target: number, kind: 'working' | 'approved' = 'working') {
+  for (let attempt = 0; attempt < 240; attempt++) {
+    const c = p.view('', null).cuts[kind]
+    if (c?.file && c.key && c.frames === target) return { ...c, key: c.key }
+    await sleep(50)
+  }
+  throw Error(`No ${kind} Cut with ${target} frames`)
+}
+
+async function fixture(run: (p: Production, folder: string) => Promise<void>) {
+  const folder = mkdtempSync(join(tmpdir(), 'studio-export-identity-'))
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=royalblue:s=160x90:r=24:d=3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(folder, 'clip.mp4')])
+  const p = openFilm(folder)
+  try {
+    p.setPlanFrom({ rate: 24, scenes: [{ id: 'clip', file: 'clip.mp4', out_s: 1 }] }, { files: true, by: 'tester' })
+    await run(p, folder)
+  } finally {
+    p.close()
+    await p.settled()
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+}
+
+function openFilm(folder: string) {
+  return new Production({
+    folder, tools: () => ({ ffmpeg: 'ffmpeg', ffprobe: 'ffprobe' }), watch: false,
+    renderer: { render: async () => ({ stale: true }), frames: async () => [] },
+    reach: { poke: async () => ({ ok: true }), capabilities: () => ({ live: true, why: '' }) }
+  })
+}
+
+const longer = (p: Production) => p.setPlanFrom({ edit: [{ id: 'clip', out_s: 2 }] }, { files: true, by: 'tester' })
+
+describe.skipIf(!ff)('exports the displayed Cut identity', () => {
+  it('renders the held earlier Working Cut, not the latest hidden behind Load', async () => {
+    await fixture(async (p, folder) => {
+      const shown = await cutOfFrames(p, 24)
+      p.showing(shown.file!)
+      longer(p)
+      const newest = await cutOfFrames(p, 48)
+      expect(newest.key).not.toBe(shown.key)
+      // This signature explicitly exercises the new IPC contract on both main (red) and candidate (green).
+      const exportCut = p.exportCut.bind(p) as (kind: 'working' | 'approved', to: string, key: string) => Promise<ExportState>
+      const dest = join(folder, 'held-export.mp4')
+      expect(await exportCut('working', dest, shown.key)).toMatchObject({ done: true })
+      expect(frames(dest)).toBe(24)
+      expect(p.view('', null).cuts.working?.key).toBe(newest.key)
+    })
+  }, 45_000)
+
+  it('keeps the captured key when the Cut changes while the destination dialog is pending', async () => {
+    await fixture(async (p, folder) => {
+      const shown = await cutOfFrames(p, 24)
+      const dest = join(folder, 'after-dialog.mp4')
+      let choose!: (file: string) => void
+      const request = requestCutExport(p, 'working', shown.key, () => new Promise(resolve => { choose = resolve }))
+      expect(existsSync(dest)).toBe(false)
+      longer(p)
+      const newest = await cutOfFrames(p, 48)
+      expect(newest.key).not.toBe(shown.key)
+      choose(dest)
+      const job = await request
+      expect(await job?.completion).toMatchObject({ done: true })
+      expect(frames(dest)).toBe(24)
+    })
+  }, 45_000)
+
+  it('refuses a different render version even if it has the same scene hash', async () => {
+    await fixture(async (p, folder) => {
+      const shown = await cutOfFrames(p, 24)
+      // The exact render was pruned while the file played; a similarly hashed later render remains.
+      shown.items[0].version += 100
+      const dest = join(folder, 'unavailable-render.mp4')
+      expect(await p.exportCut('working', dest, shown.key)).toMatchObject({ error: expect.stringContaining('Some shots') })
+      expect(existsSync(dest)).toBe(false)
+    })
+  }, 45_000)
+
+  it('exports a moved held Cut with its music and sound clips, but not a changed mix', async () => {
+    await fixture(async (source, folder) => {
+      const sound = (path: string, hz: number) => execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `sine=f=${hz}:d=2`, path])
+      sound(join(folder, 'song.wav'), 300)
+      sound(join(folder, 'hit.wav'), 440)
+      source.setPlanFrom({ music: 'song.wav', audio: [{ file: 'hit.wav', at: 0.1 }] }, { files: true, by: 'tester' })
+      for (let i = 0; i < 240 && !source.view('', null).cuts.working?.mix?.clips?.length; i++) await sleep(50)
+      const shown = await cutOfFrames(source, 24)
+      expect(shown.mix?.clips).toHaveLength(1)
+      source.close() // flush the debounced state.json write before copying
+      await source.settled()
+      const moved = mkdtempSync(join(tmpdir(), 'studio-moved-'))
+      try {
+        cpSync(folder, moved, { recursive: true, preserveTimestamps: true })
+        moveRecords(join(moved, DATA_DIR), folder, moved)
+        const p = openFilm(moved)
+        try {
+          const held = p.view('', null).cuts.working!
+          expect(held.key).toBe(shown.key)
+          expect(held.mix?.clips?.[0].file).toBe(join(moved, 'hit.wav'))
+          p.showing(held.file!)
+          longer(p)
+          await cutOfFrames(p, 48)
+          const dest = join(moved, 'held.mp4')
+          expect(await p.exportCut('working', dest, shown.key)).toMatchObject({ done: true })
+          expect(frames(dest)).toBe(24)
+          sound(join(moved, 'hit.wav'), 880)
+          const refused = join(moved, 'changed.mp4')
+          expect(await p.exportCut('working', refused, shown.key)).toMatchObject({ error: expect.stringContaining('audio in that Cut changed') })
+          expect(existsSync(refused)).toBe(false)
+        } finally {
+          p.close()
+          await p.settled()
+        }
+      } finally {
+        rmSync(moved, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+      }
+    })
+  }, 45_000)
+
+  it('refuses edited soundtrack bytes in an otherwise held exact Cut', async () => {
+    await fixture(async (p, folder) => {
+      const song = join(folder, 'song.wav')
+      const sound = (hz: number, duration: number) => execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `sine=f=${hz}:d=${duration}`, song])
+      sound(300, 1)
+      p.setPlanFrom({ music: 'song.wav' }, { files: true, by: 'tester' })
+      let shown = p.view('', null).cuts.working
+      for (let i = 0; i < 240 && !shown?.music; i++) {
+        await sleep(50)
+        shown = p.view('', null).cuts.working
+      }
+      expect(shown?.music).toBe('song.wav')
+      sound(600, 2)
+      const dest = join(folder, 'unavailable-mix.mp4')
+      expect(await p.exportCut('working', dest, shown!.key)).toMatchObject({ error: expect.stringContaining('audio in that Cut changed') })
+      expect(existsSync(dest)).toBe(false)
+    })
+  }, 45_000)
+
+  it('refuses a lost Approved identity, never silently exporting a different one', async () => {
+    await fixture(async (p, folder) => {
+      const shown = await cutOfFrames(p, 24)
+      expect(p.approveCut(shown.key)).toBe(1)
+      const approved = await cutOfFrames(p, 24, 'approved')
+      const dest = join(folder, 'missing-approved-identity.mp4')
+      const exportCut = p.exportCut.bind(p) as (kind: 'working' | 'approved', to: string, key: string) => Promise<ExportState>
+      expect(await exportCut('approved', dest, approved.key + '-gone')).toMatchObject({ error: expect.stringMatching(/requested Cut|that Cut|no longer/i) })
+      expect(existsSync(dest)).toBe(false)
+      expect(p.view('', null).cuts.approved?.key).toBe(approved.key)
+      const exact = join(folder, 'approved-exact.mp4')
+      const job = await requestCutExport(p, 'approved', approved.key, async () => exact)
+      expect(await job?.completion).toMatchObject({ cut: 'approved', done: true })
+      expect(frames(exact)).toBe(24)
+    })
+  }, 45_000)
+})
