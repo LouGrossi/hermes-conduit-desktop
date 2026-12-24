@@ -37499,6 +37499,21 @@
     "zh-Hans": "更新于 {time}",
     "zh-Hant": "更新於 {time}"
   },
+  "Updated: {when}": {
+    "de": "Aktualisiert: {when}",
+    "es": "Actualizada: {when}",
+    "fr": "Mise à jour : {when}",
+    "id": "Diperbarui: {when}",
+    "it": "Aggiornata: {when}",
+    "ja": "更新: {when}",
+    "ko": "업데이트됨: {when}",
+    "pl": "Zaktualizowano: {when}",
+    "pt-BR": "Atualizado: {when}",
+    "ru": "Обновлено: {when}",
+    "tr": "Güncellendi: {when}",
+    "zh-Hans": "更新于：{when}",
+    "zh-Hant": "更新於：{when}"
+  },
   "Updates": {
     "de": "Updates",
     "es": "Actualizaciones",
