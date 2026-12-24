@@ -151,7 +151,7 @@ export const KEPT_PROFILES_MAX_AGE_MS = 5 * 60_000
  * 20 s poll while the window is on screen. A profile whose read fails keeps
  * what it showed; a host let go shows nothing more.
  */
-export function useKeptWaiting(kept: readonly KeptHost[]): KeptWaitingRow[] {
+export function useKeptWaiting(kept: readonly KeptHost[], refreshHandle?: { current: (() => void) | null }): KeptWaitingRow[] {
   const [rows, setRows] = useState<KeptWaitingRow[]>([])
   const profiles = useRef(new Map<string, { names: string[]; at: number }>())
   const byHost = useRef(new Map<string, Map<string, KeptWaitingRow[]>>())
@@ -201,6 +201,7 @@ export function useKeptWaiting(kept: readonly KeptHost[]): KeptWaitingRow[] {
       await Promise.all(urls.map(readHost))
       if (!stopped) show()
     }
+    if (refreshHandle) refreshHandle.current = () => void read()
     void read()
     const timer = setInterval(() => void read(), WAITING_POLL_MS)
     const onVisible = () => {
@@ -211,11 +212,12 @@ export function useKeptWaiting(kept: readonly KeptHost[]): KeptWaitingRow[] {
     window.addEventListener(WAITING_CHANGED, show)
     return () => {
       stopped = true
+      if (refreshHandle) refreshHandle.current = null
       clearInterval(timer)
       document.removeEventListener('visibilitychange', onVisible)
       window.removeEventListener(WAITING_CHANGED, show)
     }
-  }, [live])
+  }, [live, refreshHandle])
 
   return rows
 }

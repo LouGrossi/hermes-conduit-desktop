@@ -3288,7 +3288,8 @@ function Shell({
     [waiting.rows, selected.profile, selected.id, chat.storedId, chat.liveId]
   )
   // ...and their waits, badged, each opening through a switch.
-  const keptWaiting = useKeptWaiting(keptHosts)
+  const keptWaitingRefresh = useRef<(() => void) | null>(null)
+  const keptWaiting = useKeptWaiting(keptHosts, keptWaitingRefresh)
   const otherWaiting = useMemo(() => otherHostsWaiting(keptWaiting, waiting.rows), [keptWaiting, waiting.rows])
   // ...by chat, as the Chats list keys another host's rows, so a folded heading counts their waits.
   const otherWaitingKeys = useMemo(() => {
@@ -5692,6 +5693,11 @@ function Shell({
               if (sessionId === chat.liveId) setSection('chats')
             }}
             openLiveId={chat.liveId}
+            onRefresh={() => {
+              void waiting.refresh()
+              keptWaitingRefresh.current?.()
+            }}
+            lastUpdatedAt={waiting.lastUpdatedAt}
           />
         ) : (
           <Settings

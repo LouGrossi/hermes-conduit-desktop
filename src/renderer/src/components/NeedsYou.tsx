@@ -23,9 +23,11 @@ interface Props {
   onOpenOther?: (row: KeptWaitingRow) => void
   onOpenLive: (sessionId: string) => void
   openLiveId: string | null
+  onRefresh: () => void
+  lastUpdatedAt: number | null
 }
 
-export function NeedsYou({ requests, waiting, listAvailable, titleFor, onOpen, otherWaiting = [], badgeFor, onOpenOther, onOpenLive, openLiveId }: Props) {
+export function NeedsYou({ requests, waiting, listAvailable, titleFor, onOpen, otherWaiting = [], badgeFor, onOpenOther, onOpenLive, openLiveId, onRefresh, lastUpdatedAt }: Props) {
   const empty = requests.length === 0 && waiting.length === 0 && otherWaiting.length === 0
   const rows: (WaitingRow | KeptWaitingRow)[] = [...waiting, ...otherWaiting].sort((a, b) => b.at - a.at)
   // A card eases in as it arrives and out once it's answered, and the rest glide to close the gap.
@@ -34,7 +36,28 @@ export function NeedsYou({ requests, waiting, listAvailable, titleFor, onOpen, o
   return (
     <main className="needs">
       <div className="needs-inner" ref={list}>
-        <h1>{t('Needs you')}</h1>
+        <div className="needs-head">
+          <h1>{t('Needs you')}</h1>
+          <div className="needs-refresh-group">
+            <button className="round" onClick={onRefresh} aria-label={t('Refresh')} title={t('Refresh')}>
+              <Icon name="refresh" />
+            </button>
+            <span className="meta needs-updated">
+              {t('Updated: {when}', {
+                when:
+                  lastUpdatedAt === null
+                    ? '—'
+                    : new Date(lastUpdatedAt).toLocaleString('en-US', {
+                        month: '2-digit',
+                        day: '2-digit',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        hour12: true,
+                      }),
+              })}
+            </span>
+          </div>
+        </div>
         <p className="needs-sub">{t('Approvals, questions and workstreams waiting on you, in every chat.')}</p>
         {empty ? (
           <div className="needs-empty">

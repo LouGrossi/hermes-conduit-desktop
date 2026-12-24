@@ -77,6 +77,7 @@ export function useRequests(all = false): PendingRequest[] {
 export function useWaiting(connected: boolean, profiles: readonly string[]) {
   const [rows, setRows] = useState<WaitingRow[]>([])
   const [available, setAvailable] = useState(true)
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null)
   /** Profiles whose plugin answered 404 / Not Found for the waiting list. */
   const missing = useRef(new Set<string>())
   const byProfile = useRef(new Map<string, WaitingRow[]>())
@@ -128,6 +129,7 @@ export function useWaiting(connected: boolean, profiles: readonly string[]) {
           if (seq < (landed.current.get(name) ?? 0)) return
           landed.current.set(name, seq)
           if (result) {
+            setLastUpdatedAt(Date.now())
             applyWaitingProfileRead(name, { ok: true, rows: result }, byProfile.current, missing.current)
           } else if (failed) {
             applyWaitingProfileRead(name, { ok: false, message: errorMessage }, byProfile.current, missing.current)
@@ -243,5 +245,5 @@ export function useWaiting(connected: boolean, profiles: readonly string[]) {
 
   const refresh = useCallback(() => (paced.current ? paced.current() : read()), [read])
   // Always surface rows we have: one missing profile must not blank the others.
-  return { rows, available, refresh }
+  return { rows, available, refresh, lastUpdatedAt }
 }
